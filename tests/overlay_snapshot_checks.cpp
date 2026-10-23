@@ -49,6 +49,34 @@ int main(int argc,char** argv){try {
     sr::detail::composite_overlay(actual,std::vector<std::uint32_t>(640*480,0xff000000u),bytes.data(),colors.data(),false);
     require(actual[473*640+636]==0xffabcdefu && actual[474*640+636]==0xff000000u,
             "Native VGG row 255 was cropped or its bottom margin changed");
-    std::cout<<"PASS "<<cases<<" complete pixel comparisons, palette bounds, transparency and concurrent snapshot isolation\n";
+    // An erase behind the beam must not remove this scan's pixels. Palette and
+    // zero-color opacity also belong to their scan row, not the capture time.
+    sr::detail::OverlayScanout scanout;
+    bytes.fill(0);colors.fill(0xff000000u);
+    colors[0]=0xffcc7700u;colors[1]=0xffff0000u;bytes[60]=0x10;
+    scanout.advance(60,bytes.data(),colors.data(),false);
+    bytes[60]=0;colors[1]=0xff0000ffu;
+    scanout.advance(60,bytes.data(),colors.data(),true); // same row: no resample
+    bytes[61]=0x10;scanout.advance(61,bytes.data(),colors.data(),false);
+    bytes[61]=0;scanout.advance(62,bytes.data(),colors.data(),true);
+    scanout.advance(63,bytes.data(),colors.data(),false);
+    const auto scanned=scanout.snapshot();
+    const std::vector<std::uint32_t> backdrop(640*480,0xff123456u);
+    scanned.composite(actual,backdrop);
+    require(actual[sr::output_row(120)*640]==0xffff0000u,"Erase or palette write changed a scanned row");
+    require(actual[sr::output_row(122)*640]==0xff0000ffu,"Per-row palette was not captured");
+    require(actual[sr::output_row(124)*640]==0xffcc7700u,"Opaque zero-color row was not captured");
+    require(actual[sr::output_row(128)*640]==0xff123456u,"Transparent rows overwrote the background");
+    scanout.advance(256,bytes.data(),colors.data(),true); // outside VRAM rows
+    colors[1]=0xff00ff00u;bytes[60]=0x10;
+    scanout.advance(60,bytes.data(),colors.data(),false);
+    scanout.snapshot().composite(actual,backdrop);
+    require(actual[sr::output_row(120)*640]==0xff00ff00u,"Next scan did not replace the old row");
+    scanned.composite(actual,backdrop);
+    require(actual[sr::output_row(120)*640]==0xffff0000u,"Next scan changed an immutable snapshot");
+    scanout.reset();require(!scanout.has_rows(),"Reset retained scanout readiness");
+    scanout.snapshot().composite(actual,backdrop);
+    require(actual==backdrop,"Reset retained pixels from the previous game");
+    std::cout<<"PASS "<<cases<<" complete pixel comparisons, palette bounds, transparency, concurrent snapshot isolation and raster capture\n";
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -1,0 +1,25 @@
+# Executed by cmake --install / make install on the deployment OS or with DESTDIR.
+set(_command [==[@Python3_EXECUTABLE@]==] [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/install_linux.py]==]
+    --source [==[@CMAKE_CURRENT_SOURCE_DIR@]==] --executable [==[$<TARGET_FILE:starrider>]==]
+    --profile [==[@STARRIDER_INSTALL_PROFILE@]==])
+if(NOT "$ENV{DESTDIR}" STREQUAL "")
+    list(APPEND _command --root "$ENV{DESTDIR}")
+endif()
+foreach(_pair IN ITEMS "assets|@STARRIDER_INSTALL_ASSETS@" "home|@STARRIDER_INSTALL_HOME@"
+    "roms-dir|@STARRIDER_INSTALL_ROMS_DIR@" "es-config|@STARRIDER_INSTALL_ES_CONFIG@"
+    "config-template|@STARRIDER_INSTALL_CONFIG_TEMPLATE@")
+    string(FIND "${_pair}" "|" _separator)
+    string(SUBSTRING "${_pair}" 0 ${_separator} _key)
+    math(EXPR _separator "${_separator}+1")
+    string(SUBSTRING "${_pair}" ${_separator} -1 _value)
+    if(NOT _value STREQUAL "")
+        list(APPEND _command "--${_key}" "${_value}")
+    endif()
+endforeach()
+if(@STARRIDER_INSTALL_DRY_RUN@)
+    list(APPEND _command --dry-run)
+endif()
+execute_process(COMMAND ${_command} RESULT_VARIABLE _result)
+if(NOT _result EQUAL 0)
+    message(FATAL_ERROR "Star Rider deployment failed (${_result})")
+endif()

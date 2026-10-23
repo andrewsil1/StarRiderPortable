@@ -2,6 +2,22 @@
 # Build against the local GCC 13 ARM64 SDK and Batocera SDL2/FFmpeg runtime SDK.
 set -euo pipefail
 project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+install=false
+install_root=${DESTDIR:-}
+install_dry_run=OFF
+assets=
+while (($#)); do
+    case "$1" in
+        --install) install=true; shift;;
+        --install-dry-run) install=true; install_dry_run=ON; shift;;
+        --install-root|--assets)
+            (($# >= 2)) || { echo "Missing value for $1" >&2; exit 2; }
+            if [[ "$1" == --assets ]]; then assets=$(realpath -- "$2"); else install_root=$(realpath -m -- "$2"); fi
+            shift 2;;
+        --) shift; break;;
+        *) break;;
+    esac
+done
 # CMake resolves compiler names to absolute paths. Give it a stable no-space
 # alias so GCC's parallel LTO wrapper never sees the physical spaced path.
 project_id=$(printf '%s' "$project_root" | sha256sum | cut -c1-16)
@@ -20,6 +36,12 @@ build="$alias_root/local/batocera-build"
     -DCMAKE_TOOLCHAIN_FILE="$alias_root/cmake/BatoceraArm64.cmake" \
     -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -mtune=cortex-a72' \
     -DSTARRIDER_ENABLE_IPO=ON -DFFMPEG_ROOT="$alias_root/local/arm64-runtime" \
-    -DSDL2_ROOT="$alias_root/local/arm64-runtime"
+    -DSDL2_ROOT="$alias_root/local/arm64-runtime" \
+    -DSTARRIDER_INSTALL_PROFILE=batocera "-DSTARRIDER_INSTALL_ASSETS=$assets" \
+    "-DSTARRIDER_INSTALL_DRY_RUN=$install_dry_run"
 if [[ $# == 0 ]]; then set -- starrider; fi
 "$sdk/bin/cmake" --build "$build" --parallel 2 --target "$@"
+if $install; then
+    "$sdk/bin/cmake" --build "$build" --parallel 2 --target starrider
+    DESTDIR="$install_root" "$sdk/bin/cmake" --install "$build" --config Release
+fi

@@ -2,11 +2,16 @@
 # extracted package containing include/, lib/ and bin/. Linux uses pkg-config.
 set(FFMPEG_ROOT "$ENV{FFMPEG_ROOT}" CACHE PATH "FFmpeg shared development SDK")
 if(WIN32 OR FFMPEG_ROOT)
+    # An explicit SDK is a target boundary, not a preference over host packages.
+    set(_FFmpeg_SEARCH_OPTIONS)
+    if(FFMPEG_ROOT)
+        list(APPEND _FFmpeg_SEARCH_OPTIONS NO_DEFAULT_PATH)
+    endif()
     find_path(FFmpeg_INCLUDE_DIR libavformat/avformat.h HINTS "${FFMPEG_ROOT}/include"
-        PATH_SUFFIXES "${CMAKE_LIBRARY_ARCHITECTURE}")
+        PATH_SUFFIXES "${CMAKE_LIBRARY_ARCHITECTURE}" ${_FFmpeg_SEARCH_OPTIONS})
     foreach(component avformat avcodec avutil swscale swresample)
         find_library(FFmpeg_${component}_LIBRARY NAMES ${component} HINTS
-            "${FFMPEG_ROOT}/lib" "${FFMPEG_ROOT}/lib/${CMAKE_LIBRARY_ARCHITECTURE}")
+            "${FFMPEG_ROOT}/lib" "${FFMPEG_ROOT}/lib/${CMAKE_LIBRARY_ARCHITECTURE}" ${_FFmpeg_SEARCH_OPTIONS})
         list(APPEND FFmpeg_REQUIRED_LIBRARIES FFmpeg_${component}_LIBRARY)
     endforeach()
     include(FindPackageHandleStandardArgs)

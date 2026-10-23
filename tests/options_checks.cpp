@@ -51,6 +51,16 @@ int main(int argc,char** argv) {
         require(binding("quit","button:panel:3") && binding("test","button:panel:4") && binding("advance","button:panel:5"),"Native shifted exit/service/advance outputs");
         auto windows=sr::windows_host::parse_options({"--config",argv[3],"--test-inputs"});
         require(windows.runtime.steering_axis=="none" && windows.runtime.drive_axis=="none" && windows.runtime.bindings.empty(),"Windows commented template preserves keyboard defaults");
+        require(windows.runtime.fullscreen=="desktop","Windows template defaults to borderless desktop fullscreen");
+        require(sr::windows_host::parse_options({"--no-config","--test-inputs"}).runtime.fullscreen=="desktop","Windows no-config fullscreen default");
+        require(defaults.fullscreen=="off","SDL windowed default remains unchanged");
+        require(sr::windows_host::parse_options({"--no-config","--test-inputs","--fullscreen","off"}).runtime.fullscreen=="off","Windows explicit windowed override");
+        {
+            TemporaryConfig display_config;
+            display_config.write("fullscreen = off\n");
+            require(sr::windows_host::parse_options({"--config",display_config.path.string(),"--test-inputs"}).runtime.fullscreen=="off","Windows configured windowed override");
+            require(sr::windows_host::parse_options({"--config",display_config.path.string(),"--test-inputs","--fullscreen","desktop"}).runtime.fullscreen=="desktop","Windows CLI fullscreen overrides config");
+        }
         TemporaryConfig config;
 #if SR_DIAGNOSTICS
         config.write("assets = configured assets\nheadless = 15000\n");

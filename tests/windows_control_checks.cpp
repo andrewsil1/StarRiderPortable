@@ -1,11 +1,35 @@
 #include "controls_win32.hpp"
 #include "windows_options.hpp"
+#include "window_mode_win32.hpp"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 namespace {void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}}
 int main() {
     try {
+        // Exercise real HWND style/placement transitions without showing a window.
+        WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandle(nullptr);
+        wc.lpszClassName=L"StarRiderWindowModeCheck";RegisterClassW(&wc);
+        HWND window=CreateWindowW(wc.lpszClassName,L"mode check",WS_OVERLAPPEDWINDOW,
+            80,90,720,540,nullptr,nullptr,wc.hInstance,nullptr);
+        require(window!=nullptr,"Create mode-check window");
+        struct WindowOwner {HWND window;~WindowOwner(){DestroyWindow(window);}} owner{window};
+        sr::windows_host::WindowMode mode;
+        RECT before{};GetWindowRect(window,&before);
+        const LPARAM alt=LPARAM(1)<<29,repeat=LPARAM(1)<<30;
+        require(!mode.handle_key(window,WM_KEYDOWN,VK_RETURN,0),"Plain Enter must not toggle");
+        require(mode.handle_key(window,WM_SYSKEYDOWN,VK_RETURN,alt) && mode.fullscreen,"Alt+Enter enters fullscreen");
+        require((GetWindowLongPtr(window,GWL_STYLE)&WS_OVERLAPPEDWINDOW)==0,"Fullscreen has no resizing frame");
+        MONITORINFO monitor{sizeof(monitor)};GetMonitorInfo(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor);
+        require(mode.handle_key(window,WM_SYSCHAR,VK_RETURN,alt) && mode.fullscreen,"Translated shortcut consumed without toggle");
+        RECT full{};GetWindowRect(window,&full);
+        require(EqualRect(&full,&monitor.rcMonitor),"Borderless fills monitor");
+        require(mode.handle_key(window,WM_SYSKEYDOWN,VK_RETURN,alt|repeat) && mode.fullscreen,"Alt+Enter repeat ignored");
+        require(mode.handle_key(window,WM_SYSKEYDOWN,VK_RETURN,alt) && !mode.fullscreen,"Alt+Enter restores window");
+        RECT restored{};GetWindowRect(window,&restored);
+        require(EqualRect(&before,&restored),"Window bounds restored exactly");
+        require((GetWindowLongPtr(window,GWL_STYLE)&WS_OVERLAPPEDWINDOW)==WS_OVERLAPPEDWINDOW,"Restored window is resizable");
+        require(mode.set_fullscreen(window,true) && mode.set_fullscreen(window,false),"Repeated mode roundtrip");
         using sr::host::Win32Controls;
         auto runtime=sr::windows_host::parse_options({"--no-config","--test-inputs"}).runtime;
         require(runtime.steering_axis=="none" && runtime.drive_axis=="none","Windows keyboard defaults");

@@ -11,18 +11,20 @@ class FieldRenderer {
     int frame_ = -1, displacement_ = 0;
     bool expanded_ = false;
     std::vector<std::uint32_t> background_ = std::vector<std::uint32_t>(640 * 480);
+    detail::CoverageOverlay coverage_;
   public:
     bool needs_background(const VideoRequest& r) const {
         return frame_ != r.frame || displacement_ != r.displacement || expanded_ != r.expanded;
     }
+    const std::vector<std::uint32_t>& background_pixels() const {return background_;}
     void background(const std::vector<std::uint32_t>& decoded, const VideoRequest& r) {
         if (decoded.size() != 760 * 488) throw std::runtime_error("Invalid decoded video dimensions");
         video_background(decoded, r, background_);
         frame_ = r.frame; displacement_ = r.displacement; expanded_ = r.expanded;
     }
-    void composite(std::vector<std::uint32_t>& pixels) const { sr::composite(pixels, background_); }
-    void composite(std::vector<std::uint32_t>& pixels,const OverlaySnapshot& overlay) const {
-        overlay.composite(pixels,background_);
+    void composite(std::vector<std::uint32_t>& pixels) {composite(pixels,capture_overlay());}
+    void composite(std::vector<std::uint32_t>& pixels,const OverlaySnapshot& overlay) {
+        pixels=background_;overlay.composite_coverage(pixels,640,480,coverage_);
     }
     static void cabinet(const std::vector<std::uint32_t>& pixels,
                         const std::vector<std::uint32_t>& bezel, bool debug,

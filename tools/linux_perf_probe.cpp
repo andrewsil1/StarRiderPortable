@@ -66,9 +66,9 @@ sr::Input input(const std::vector<unsigned char>& bytes,unsigned field) {
 }
 int main(int argc,char** argv) {
     try {
-        if(argc<7 || argc>8)throw std::runtime_error("Usage: probe ASSETS INPUTS FIRST COUNT PREFIX headless|present [sample]");
+        if(argc<7 || argc>8)throw std::runtime_error("Usage: probe ASSETS INPUTS FIRST COUNT PREFIX headless|present|coverage [sample]");
         const auto assets=std::filesystem::path(argv[1]);const unsigned first=std::stoul(argv[3]),count=std::stoul(argv[4]);
-        const std::string prefix=argv[5],mode=argv[6];const bool present=mode=="present",sampling=argc==8;
+        const std::string prefix=argv[5],mode=argv[6];const bool coverage=mode=="coverage",present=mode=="present" || coverage,sampling=argc==8;
         if((mode!="headless" && !present) || (sampling && std::string(argv[7])!="sample"))throw std::runtime_error("Invalid probe mode");
         std::ifstream fixture(argv[2],std::ios::binary);const std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(fixture),{}};
         if(!count || bytes.size()%2 || std::uint64_t(first)+count>bytes.size()/2)throw std::runtime_error("Fixture/range mismatch");
@@ -80,6 +80,8 @@ int main(int argc,char** argv) {
         options.audio_driver="dummy";options.fullscreen="desktop";options.vsync=false;
         std::unique_ptr<sr::linux_host::Session> session;std::unique_ptr<sr::linux_host::Video> video;
         std::unique_ptr<Media> media;std::vector<std::uint32_t> bezel,pixels,output;
+        std::shared_ptr<const std::vector<std::uint32_t>> display_bezel;
+        sr::DisplayLayers layers;
         sr::FieldRenderer renderer;sr::FrameCadence cadence(true);sr::linux_host::Waiter waiter;
         Clock::time_point deadline,measured_begin;Sampler sampler;
         std::vector<Row> rows;rows.reserve(first+count);
@@ -90,6 +92,7 @@ int main(int argc,char** argv) {
                 if(present) {session=std::make_unique<sr::linux_host::Session>(options);video=std::make_unique<sr::linux_host::Video>(options);SDL_SetWindowTitle(video->window(),"Star Rider performance replay");}
                 media=std::make_unique<Media>(assets/"video/StarRider_H264.mp4",present ? sr::linux_host::make_sdl_audio(options) : std::unique_ptr<sr::host::AudioOutput>{});
                 bezel=sr::linux_host::load_bezel(assets/"frontal/frontal.bmp");
+                display_bezel=std::make_shared<const std::vector<std::uint32_t>>(bezel);
                 deadline=measured_begin=Clock::now();if(sampling)sampler.start();
                 std::cout<<"MEASUREMENT begin="<<first<<" count="<<count<<" mode="<<mode<<" diagnostics="<<SR_DIAGNOSTICS<<std::endl;
             }
@@ -104,12 +107,16 @@ int main(int argc,char** argv) {
                     renderer.background(decoded,request);transform_done=Clock::now();
                 }
                 if(request.step)media->prefetch_frame(request.frame+request.step);
-                renderer.composite(pixels);composite_done=Clock::now();
-                sr::FieldRenderer::cabinet(pixels,bezel,false,output);bezel_done=Clock::now();
+                if(coverage)layers={renderer.background_pixels(),sr::capture_overlay(),display_bezel,false};
+                else sr::composite(pixels,renderer.background_pixels()); // Installed inclusive-overlap baseline.
+                composite_done=Clock::now();
+                if(!coverage)sr::FieldRenderer::cabinet(pixels,bezel,false,output);bezel_done=Clock::now();
             }
             const auto effects=sr::take_sound_audio();samples+=effects.size();
             if(media)media->audio(request.frame,request.step,present,effects,{true,request.transport_enabled,request.seek,unsigned(effects.size())});
-            const auto audio_done=Clock::now();if(video)video->present_at(output,deadline,field);const auto ready=Clock::now();
+            const auto audio_done=Clock::now();
+            if(video){if(coverage)video->present_layers_at(layers,deadline,field);else video->present_at(output,deadline,field);}
+            const auto ready=Clock::now();
             if(media)deadline+=cadence.next();
             rows.push_back({field,sr::read_memory(0xa10e),sr::read_memory(0xa1e9),request.frame,request.step,
                 ms(began,core_done),cpu_done-cpu_begin,ms(core_done,wait_done),ms(wait_done,transform_done),ms(transform_done,composite_done),

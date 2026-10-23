@@ -27,6 +27,7 @@ struct Picture {
     std::vector<std::uint32_t> pixels;
     std::vector<short> pcm;
     unsigned ordinal;
+    std::optional<sr::DisplayLayers> layers;
     SR_DIAGNOSTIC(double core_ms=0,preparation_ms=0;)
     SR_DIAGNOSTIC(std::string checkpoint;)
 };
@@ -96,7 +97,8 @@ int main(int argc,char** argv) {
         auto audio=options.no_audio ? std::unique_ptr<sr::host::AudioOutput>{} : make_sdl_audio(options);
         Media media(file,std::unique_ptr<sr::host::AudioOutput>{});
         const auto bezel=load_bezel(options.assets/"frontal/frontal.bmp");bool hide_bezel=options.no_bezel;
-        sr::FieldRenderer renderer;std::vector<std::uint32_t> pixels,output;
+        const auto display_bezel=std::make_shared<const std::vector<std::uint32_t>>(bezel);
+        sr::FieldRenderer renderer;std::vector<std::uint32_t> output;
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
         // Core state has one owner; preparation sees only captured field copies.
         // SDL events and device calls stay on main. The optional preparation
@@ -117,8 +119,12 @@ int main(int argc,char** argv) {
             if(request.redraw) {
                 if(renderer.needs_background(request))renderer.background(media.frame(request.frame),request);
                 if(request.step)media.prefetch_frame(request.frame+request.step);
-                renderer.composite(pixels,captured.field.overlay);
-                sr::FieldRenderer::cabinet(pixels,bezel,captured.hide_bezel,result.pixels);
+                result.layers.emplace(sr::DisplayLayers{std::move(result.pixels),captured.field.overlay,display_bezel,captured.hide_bezel});
+                result.layers->background=renderer.background_pixels();
+                SR_DIAGNOSTIC(if(!options.metrics.empty()) {
+                    sr::DisplayCompositor compositor;
+                    compositor.compose(*result.layers,640,480,result.pixels);
+                })
                 const auto& effects=captured.field.effects;
                 result.pcm=media.audio(request.frame,request.step,false,effects,
                     {true,request.transport_enabled,request.seek,unsigned(effects.size())});
@@ -198,7 +204,7 @@ int main(int argc,char** argv) {
             SR_DIAGNOSTIC(const auto released=std::chrono::steady_clock::now();)
             if(request.redraw && audio)audio->submit(picture.pcm);
             SR_DIAGNOSTIC(const auto audio_done=std::chrono::steady_clock::now();)
-            if(request.redraw && video)video->present_at(picture.pixels,completion.due,fields);
+            if(request.redraw && video)video->present_layers_at(*picture.layers,completion.due,fields);
             const auto ready=std::chrono::steady_clock::now();
 #if SR_DIAGNOSTICS
             if(!options.metrics.empty())timings.push_back({picture.core_ms,milliseconds(began,acquired),picture.preparation_ms,
@@ -206,7 +212,7 @@ int main(int argc,char** argv) {
                 std::max(0.,milliseconds(completion.due,ready)),milliseconds(prepared_done,released)});
             if(!options.metrics.empty())audit.output(fields+options.warmup+1,picture.request,picture.pixels,picture.pcm,std::move(picture.checkpoint));
 #endif
-            output=std::move(picture.pixels);
+            if(picture.layers)output=std::move(picture.layers->background);
             // Keep field cadence across isolated late fields. Bound recovery after
             // suspension so the host does not burst seconds of stale gameplay.
             if(completion.rebased)++rebases;

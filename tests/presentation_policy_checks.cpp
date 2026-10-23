@@ -45,5 +45,12 @@ int main() {
     boundary.push(source, start + milliseconds(100), 2);
     require(!boundary.take_due(start + milliseconds(150) + nanoseconds(1), active));
     require(boundary.expired == 1);
+    auto layered=std::make_shared<sr::DisplayLayers>();
+    layered->background.assign(640*480,0xff123456u);
+    boundary.push({},start+seconds(1),3,std::make_shared<const sr::DisplayLayers>(*layered));
+    layered->background[0]=0xffffffffu;
+    require(boundary.take_due(start+seconds(1),active) && active.layers && active.layers->background[0]==0xff123456u);
+    boundary.push(source,start+seconds(2),4);
+    require(boundary.take_due(start+seconds(2),active) && !active.layers && active.pixels[0]==99);
     std::cout << "presentation mailbox policy checks passed\n";
 }

@@ -153,34 +153,99 @@ Video::Video(const Options& options) {
         renderer_=SDL_CreateRenderer(window_,driver,flags);
         if(!renderer_ && options.renderer=="auto")renderer_=SDL_CreateRenderer(window_,-1,SDL_RENDERER_SOFTWARE);
         if(!renderer_)throw std::runtime_error(std::string("Create renderer: ")+SDL_GetError());
+        integer_scale_=options.integer_scale;
         check(SDL_RenderSetLogicalSize(renderer_,640,480),"Set logical display geometry");
         check(SDL_RenderSetIntegerScale(renderer_,options.integer_scale ? SDL_TRUE : SDL_FALSE),"Set integer scaling");
         texture_=SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,640,480);
         if(!texture_)throw std::runtime_error(std::string("Create video texture: ")+SDL_GetError());
         check(SDL_SetTextureBlendMode(texture_,SDL_BLENDMODE_NONE),"Set video blending");
         SDL_RendererInfo info{};check(SDL_GetRendererInfo(renderer_,&info),"Get active renderer");
+        if(std::string(info.name)=="opengl" || std::string(info.name)=="opengles2")gpu_=std::make_unique<GpuCoverage>(std::string(info.name)=="opengl");
         std::cout<<"Video: driver="<<SDL_GetCurrentVideoDriver()<<" renderer="<<info.name
                  <<" display="<<options.display<<" fullscreen="<<options.fullscreen
                  <<" vsync="<<((info.flags&SDL_RENDERER_PRESENTVSYNC) ? "on" : "off")<<'\n';
-    }catch(...) {if(texture_)SDL_DestroyTexture(texture_);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);throw;}
+    }catch(...) {gpu_.reset();if(texture_)SDL_DestroyTexture(texture_);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);throw;}
 }
-Video::~Video() {SDL_DestroyTexture(texture_);SDL_DestroyRenderer(renderer_);SDL_DestroyWindow(window_);}
+Video::~Video() {gpu_.reset();SDL_DestroyTexture(texture_);SDL_DestroyRenderer(renderer_);SDL_DestroyWindow(window_);}
 void Video::present_at(const std::vector<std::uint32_t>& pixels,host::Deadline deadline,std::uint64_t) {
     // SDL presents on its owner; D3D can instead wait on its presentation worker.
     // Both release an image no earlier than the same host-scheduled target.
     std::this_thread::sleep_until(deadline);
     if(pixels.size()!=640*480)throw std::runtime_error("Invalid presentation dimensions");
-    check(SDL_UpdateTexture(texture_,nullptr,pixels.data(),640*4),"Upload frame");
+    upload(pixels,640,480);
+    SDL_RenderPresent(renderer_);
+}
+void Video::present_layers_at(const DisplayLayers& layers,host::Deadline deadline,std::uint64_t) {
+    draw_layers(layers);
+    std::this_thread::sleep_until(deadline);SDL_RenderPresent(renderer_);
+}
+std::vector<std::uint32_t> Video::readback_layers(const DisplayLayers& layers) {
+    draw_layers(layers);return readback();
+}
+std::vector<std::uint32_t> Video::readback_layers_at(const DisplayLayers& layers,unsigned width,unsigned height) {
+    // Exercise the same dimension query and shader against arbitrary target
+    // sizes without changing the cabinet's physical display mode.
+    if(!gpu_)throw std::runtime_error("GPU target readback requires a GL renderer");
+    auto* previous=SDL_GetRenderTarget(renderer_);
+    auto* target=SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,int(width),int(height));
+    if(!target)throw std::runtime_error(std::string("Create coverage target: ")+SDL_GetError());
+    try {
+        check(SDL_SetRenderTarget(renderer_,target),"Set coverage target");
+        auto pixels=readback_layers(layers);
+        check(SDL_SetRenderTarget(renderer_,previous),"Restore renderer target");
+        SDL_DestroyTexture(target);
+        // SDL deliberately leaves target readback bottom-up, unlike window
+        // readback; the custom shader uses window coordinates in both cases.
+        for(unsigned y=0;y<height/2;++y)
+            std::swap_ranges(pixels.begin()+y*width,pixels.begin()+(y+1)*width,pixels.begin()+(height-1-y)*width);
+        return pixels;
+    }catch(...) {SDL_SetRenderTarget(renderer_,previous);SDL_DestroyTexture(target);throw;}
+}
+void Video::draw_layers(const DisplayLayers& layers) {
+    int w=0,h=0;check(SDL_GetRendererOutputSize(renderer_,&w,&h),"Get output size");
+    if(w<=0 || h<=0)return;
+    auto area=display_viewport(unsigned(w),unsigned(h));
+    if(integer_scale_) {
+        const unsigned factor=std::max(1u,std::min(unsigned(w)/640,unsigned(h)/480));
+        if(factor*640<=unsigned(w) && factor*480<=unsigned(h)) {
+            area.width=factor*640;area.height=factor*480;
+        }
+    }
+    if(!area.width || !area.height)return;
+    area.x=(unsigned(w)-area.width)/2;area.y=(unsigned(h)-area.height)/2;
+    if(gpu_ && area.width>=320 && area.height>=260) {
+        check(SDL_SetRenderDrawColor(renderer_,0,0,0,255),"Set letterbox color");
+        check(SDL_RenderClear(renderer_),"Clear renderer");check(SDL_RenderFlush(renderer_),"Flush SDL commands");
+        gpu_->draw(layers,area,unsigned(h));
+        return;
+    }
+    compositor_.compose(layers,area.width,area.height,composed_);
+    upload(composed_,area.width,area.height);
+}
+void Video::upload(const std::vector<std::uint32_t>& pixels,unsigned width,unsigned height) {
+    if(width!=texture_width_ || height!=texture_height_) {
+        auto replacement=SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(width),int(height));
+        if(!replacement)throw std::runtime_error(std::string("Create display texture: ")+SDL_GetError());
+        SDL_DestroyTexture(texture_);texture_=replacement;
+        texture_width_=width;texture_height_=height;
+        check(SDL_SetTextureBlendMode(texture_,SDL_BLENDMODE_NONE),"Set video blending");
+    }
+    // Final-resolution pixels are copied 1:1 into the viewport. Keep SDL's
+    // 640x480 logical coordinates for controls and existing letterboxing.
+    check(SDL_UpdateTexture(texture_,nullptr,pixels.data(),int(width*4)),"Upload frame");
     check(SDL_SetRenderDrawColor(renderer_,0,0,0,255),"Set letterbox color");
     check(SDL_RenderClear(renderer_),"Clear renderer");
     check(SDL_RenderCopy(renderer_,texture_,nullptr,nullptr),"Compose frame");
-    SDL_RenderPresent(renderer_);
 }
 std::vector<std::uint32_t> Video::readback() const {
     int width=0,height=0;check(SDL_GetRendererOutputSize(renderer_,&width,&height),"Get output size");
     std::vector<std::uint32_t> pixels(std::size_t(width)*height);
     check(SDL_RenderReadPixels(renderer_,nullptr,SDL_PIXELFORMAT_ARGB8888,pixels.data(),width*4),"Read presentation pixels");
     return pixels;
+}
+std::pair<unsigned,unsigned> Video::output_size() const {
+    int width=0,height=0;check(SDL_GetRendererOutputSize(renderer_,&width,&height),"Get output size");
+    return {unsigned(width),unsigned(height)};
 }
 
 struct Controls::Impl {

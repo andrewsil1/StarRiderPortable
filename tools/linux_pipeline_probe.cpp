@@ -62,9 +62,9 @@ struct Row {
 // the same one-field worker, snapshot and image/media path. All core observation
 // stays in the worker; SDL and media ownership stay in the foreground.
 int main(int argc,char** argv){try {
-    if(argc<7 || argc>9)throw std::runtime_error("Usage: pipeline_probe ASSETS INPUTS FIRST COUNT PREFIX headless|present [vsync] [audio=DRIVER]");
+    if(argc<7 || argc>9)throw std::runtime_error("Usage: pipeline_probe ASSETS INPUTS FIRST COUNT PREFIX headless|present|coverage [vsync] [audio=DRIVER]");
     const auto assets=std::filesystem::path(argv[1]);const unsigned first=std::stoul(argv[3]),count=std::stoul(argv[4]);
-    const std::string prefix=argv[5],mode=argv[6];const bool present=mode=="present";
+    const std::string prefix=argv[5],mode=argv[6];const bool coverage=mode=="coverage",present=mode=="present" || coverage;
     bool vsync=false;std::string audio_driver="dummy";
     if(mode!="headless" && !present)throw std::runtime_error("Invalid mode");
     for(int n=7;n<argc;++n) {
@@ -124,6 +124,8 @@ int main(int argc,char** argv){try {
     auto* audio_observer=observed.get();
     Media media(assets/"video/StarRider_H264.mp4",std::move(observed));
     const auto bezel=sr::linux_host::load_bezel(assets/"frontal/frontal.bmp");
+    const auto display_bezel=std::make_shared<const std::vector<std::uint32_t>>(bezel);
+    sr::DisplayLayers layers;
     sr::FieldRenderer renderer;std::vector<std::uint32_t> pixels,output;
     sr::FieldPacer pacer;sr::linux_host::Waiter waiter;
     const auto measured_begin=Clock::now();auto previous_ready=measured_begin,first_ready=measured_begin;
@@ -144,12 +146,15 @@ int main(int argc,char** argv){try {
             renderer.background(decoded,r);transform_done=Clock::now();
         }
         if(r.step)media.prefetch_frame(r.frame+r.step);
-        renderer.composite(pixels,prepared.overlay);const auto composite_done=Clock::now();
-        sr::FieldRenderer::cabinet(pixels,bezel,false,output);const auto bezel_done=Clock::now();
+        if(coverage)layers={renderer.background_pixels(),prepared.overlay,display_bezel,false};
+        else prepared.overlay.composite(pixels,renderer.background_pixels()); // Installed geometry baseline.
+        const auto composite_done=Clock::now();
+        if(!coverage)sr::FieldRenderer::cabinet(pixels,bezel,false,output);const auto bezel_done=Clock::now();
         if(audio_observer){audio_observer->wall=0;audio_observer->cpu=0;}
         media.audio(r.frame,r.step,present,prepared.effects,{true,r.transport_enabled,r.seek,unsigned(prepared.effects.size())});
         const auto audio_done=Clock::now();const auto present_cpu_begin=cpu_ms();
-        if(video)video->present_at(output,pacer.due(),field);const auto ready=Clock::now();
+        if(video){if(coverage)video->present_layers_at(layers,pacer.due(),field);else video->present_at(output,pacer.due(),field);}
+        const auto ready=Clock::now();
         const auto foreground_cpu_done=cpu_ms();
         const double output_wait=(audio_observer?std::max(0.,audio_observer->wall-audio_observer->cpu):0.)+
             std::max(0.,ms(audio_done,ready)-(foreground_cpu_done-present_cpu_begin));

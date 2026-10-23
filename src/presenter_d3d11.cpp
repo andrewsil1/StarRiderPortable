@@ -40,6 +40,25 @@ Vertex vs(uint id : SV_VertexID) {
 Texture2D image : register(t0);
 SamplerState pixels : register(s0);
 float4 ps(Vertex v) : SV_TARGET { return image.Sample(pixels, v.uv); }
+Texture2D overlay : register(t1);
+Texture2D bezel : register(t2);
+SamplerState coverage : register(s1);
+cbuffer Display : register(b0) { float4 geometry; float4 options; }
+float4 layered(Vertex v) : SV_TARGET {
+    float2 position=v.position.xy-geometry.zw;
+    uint2 source=(2*uint2(position)+1)*uint2(640,480)/(2*uint2(geometry.xy));
+    float4 background=image.Load(int3(source,0));
+    // Exact area coverage for magnification: only the footprint crossing a
+    // native-cell boundary blends. Ordinary bilinear filtering would soften
+    // the whole cell. Transparent texels are premultiplied zero.
+    float2 p=position*float2(320,260)/geometry.xy;
+    float2 f=frac(p),d=float2(320,260)/geometry.xy;
+    float2 uv=(floor(p)+min(f/d,0.5)+max((f-1)/d+0.5,0))/float2(320,260);
+    float4 ink=overlay.Sample(coverage,uv);
+    float4 color=float4(ink.rgb+background.rgb*(1-ink.a),1);
+    float4 frame=bezel.Load(int3(source,0));
+    return options.x>0.5 || all(frame.rgb==float3(1,0,1)) ? color : frame;
+}
 )";
 struct WindowHandle {
     HANDLE value = nullptr;
@@ -60,7 +79,7 @@ struct Renderer {
     using Stats = Presenter::Stats;
 #endif
     explicit Renderer(HWND window);
-    bool present(const std::vector<std::uint32_t>& pixels);
+    bool present(const std::vector<std::uint32_t>& pixels,const sr::DisplayLayers* layers=nullptr);
 #if SR_DIAGNOSTICS
     Stats stats() const;
 #endif
@@ -77,16 +96,41 @@ struct Renderer {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11SamplerState> sampler;
+    ComPtr<ID3D11PixelShader> layered_ps;
+    ComPtr<ID3D11Texture2D> overlay_upload,bezel_upload;
+    ComPtr<ID3D11ShaderResourceView> overlay_source,bezel_source;
+    ComPtr<ID3D11SamplerState> coverage_sampler;
+    ComPtr<ID3D11Buffer> display_constants;
+    std::shared_ptr<const std::vector<std::uint32_t>> uploaded_bezel;
+    std::vector<std::uint32_t> overlay_pixels;
     WindowHandle latency;
     unsigned width = 0, height = 0;
     bool occluded = false;
+    unsigned upload_width=640,upload_height=480;
+    sr::DisplayCompositor compositor;
+    std::vector<std::uint32_t> composed;
     SR_DIAGNOSTIC(std::wstring adapter_name;)
-    void draw(const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h, ID3D11RenderTargetView *rt) {
+    void draw(const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h, ID3D11RenderTargetView *rt,
+              unsigned image_width=640,unsigned image_height=480,const sr::DisplayLayers* layers=nullptr) {
+        if(image_width!=upload_width || image_height!=upload_height) {
+            // Only the graphics owner recreates resources. A queued field is
+            // immutable, so resize never reads producer-owned game state.
+            ID3D11ShaderResourceView* unbound=nullptr;
+            context->PSSetShaderResources(0,1,&unbound);
+            D3D11_TEXTURE2D_DESC desc{};upload->GetDesc(&desc);
+            desc.Width=image_width;desc.Height=image_height;
+            ComPtr<ID3D11Texture2D> replacement;
+            ComPtr<ID3D11ShaderResourceView> replacement_source;
+            check(device->CreateTexture2D(&desc,nullptr,&replacement));
+            check(device->CreateShaderResourceView(replacement.Get(),nullptr,&replacement_source));
+            upload=std::move(replacement);source=std::move(replacement_source);
+            upload_width=image_width;upload_height=image_height;
+        }
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(upload.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &data));
-        for (unsigned y = 0; y < 480; ++y)
-            memcpy(static_cast<unsigned char *>(data.pData) + y * data.RowPitch, pixels.data() + y * 640,
-                   640 * 4);
+        for (unsigned y = 0; y < image_height; ++y)
+            memcpy(static_cast<unsigned char *>(data.pData) + y * data.RowPitch, pixels.data() + y * image_width,
+                   image_width * 4);
         context->Unmap(upload.Get(), 0);
         const auto area=sr::display_viewport(w,h);
         constexpr float black[4]={0,0,0,1};
@@ -102,6 +146,26 @@ struct Renderer {
         auto filter = sampler.Get();
         context->PSSetShaderResources(0, 1, &image);
         context->PSSetSamplers(0, 1, &filter);
+        if(layers) {
+            layers->overlay.texture_pixels(overlay_pixels);
+            D3D11_MAPPED_SUBRESOURCE native{};
+            check(context->Map(overlay_upload.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&native));
+            for(unsigned y=0;y<260;++y)memcpy(static_cast<unsigned char*>(native.pData)+y*native.RowPitch,overlay_pixels.data()+y*320,320*4);
+            context->Unmap(overlay_upload.Get(),0);
+            const bool have_bezel=layers->bezel && layers->bezel->size()==sr::output_pixels;
+            if(have_bezel && uploaded_bezel!=layers->bezel) {
+                context->UpdateSubresource(bezel_upload.Get(),0,nullptr,layers->bezel->data(),640*4,0);
+                uploaded_bezel=layers->bezel;
+            }
+            const float constants[8]={float(area.width),float(area.height),float(area.x),float(area.y),
+                                      layers->hide_bezel || !have_bezel?1.f:0.f,0,0,0};
+            context->UpdateSubresource(display_constants.Get(),0,nullptr,constants,0,0);
+            auto buffer=display_constants.Get();context->PSSetConstantBuffers(0,1,&buffer);
+            ID3D11ShaderResourceView* sources[]={overlay_source.Get(),bezel_source.Get()};
+            context->PSSetShaderResources(1,2,sources);
+            auto linear=coverage_sampler.Get();context->PSSetSamplers(1,1,&linear);
+            context->PSSetShader(layered_ps.Get(),nullptr,0);
+        }
         context->Draw(3, 0);
     }
     void resize(unsigned w, unsigned h) {
@@ -167,10 +231,22 @@ Renderer::Renderer(HWND window) : window(window) {
     sample.AddressU = sample.AddressV = sample.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sample.MaxLOD = D3D11_FLOAT32_MAX;
     check(p->device->CreateSamplerState(&sample, &p->sampler));
+    sample.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    check(device->CreateSamplerState(&sample,&coverage_sampler));
+    auto layered=shader(shaders,"layered","ps_4_0");
+    check(device->CreatePixelShader(layered->GetBufferPointer(),layered->GetBufferSize(),nullptr,&layered_ps));
+    texture.Width=320;texture.Height=260;
+    check(device->CreateTexture2D(&texture,nullptr,&overlay_upload));
+    check(device->CreateShaderResourceView(overlay_upload.Get(),nullptr,&overlay_source));
+    texture.Width=640;texture.Height=480;texture.Usage=D3D11_USAGE_DEFAULT;texture.CPUAccessFlags=0;
+    check(device->CreateTexture2D(&texture,nullptr,&bezel_upload));
+    check(device->CreateShaderResourceView(bezel_upload.Get(),nullptr,&bezel_source));
+    D3D11_BUFFER_DESC constants{};constants.ByteWidth=32;constants.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+    check(device->CreateBuffer(&constants,nullptr,&display_constants));
 }
-bool Renderer::present(const std::vector<std::uint32_t> &pixels) {
+bool Renderer::present(const std::vector<std::uint32_t> &pixels,const sr::DisplayLayers* layers) {
     auto p = this;
-    if (pixels.size() != 640 * 480)
+    if (!layers && pixels.size() != 640 * 480)
         throw std::runtime_error("Invalid presentation image size");
     RECT client{};
     if (!GetClientRect(p->window, &client))
@@ -186,7 +262,16 @@ bool Renderer::present(const std::vector<std::uint32_t> &pixels) {
         p->occluded = false;
     }
     p->resize(width, height);
-    p->draw(pixels, width, height, p->target.Get());
+    if(layers) {
+        const auto area=sr::display_viewport(width,height);
+        if(!area.width || !area.height)return false;
+        if(area.width>=320 && area.height>=260)
+            p->draw(layers->background,width,height,p->target.Get(),640,480,layers);
+        else {
+            compositor.compose(*layers,area.width,area.height,composed);
+            p->draw(composed,width,height,p->target.Get(),area.width,area.height);
+        }
+    } else p->draw(pixels, width, height, p->target.Get());
     auto hr = p->swap->Present(1, 0);
     p->occluded = hr == DXGI_STATUS_OCCLUDED;
     check(hr);
@@ -210,8 +295,26 @@ void Renderer::verify_pixels() {
         pixels[y*sr::output_width+x]=0xff000000u|((x&255)<<16)|((y&255)<<8)|((x^y)&255);
     // Native output must upload 1:1. Additional target shapes verify that
     // ordinary letterboxing never applies a second aspect correction.
-    for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{640u,520u}}) {
+    for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{640u,520u},
+                               std::pair{853u,641u},std::pair{1024u,768u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1920u,1080u}}) {
         const auto [w,h]=dimensions;
+        const auto area=sr::display_viewport(w,h);
+        auto expected_pixels=pixels;
+        std::unique_ptr<sr::DisplayLayers> layers;
+        unsigned image_width=640,image_height=480;
+        if(w>=1024 || w==853) {
+            std::array<std::uint8_t,40960> bytes{};
+            std::array<std::uint32_t,16> palette{};palette[1]=0xffff0000u;
+            sr::detail::OverlayScanout scan;
+            for(unsigned y=0;y<256;++y) {
+                for(unsigned x=0;x<160;++x)bytes[x*256+y]=w==1024?(y==60?0x11:0):std::uint8_t(x*37+y*53);
+                if(w!=1024)for(unsigned i=0;i<16;++i)palette[i]=0xff000000u|((y*83253+i*57891)&0xffffffu);
+                scan.advance(y,bytes.data(),palette.data(),w!=1024 && y%5==0);
+            }
+            layers=std::make_unique<sr::DisplayLayers>(sr::DisplayLayers{pixels,scan.snapshot(),{},true});
+            image_width=area.width;image_height=area.height;
+            compositor.compose(*layers,image_width,image_height,expected_pixels);
+        }
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=1;
         desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
@@ -222,24 +325,30 @@ void Renderer::verify_pixels() {
         check(device->CreateRenderTargetView(target.Get(),nullptr,&view));
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(device->CreateTexture2D(&desc,nullptr,&readback));
-        draw(pixels,w,h,view.Get());
+        if(layers)draw(layers->background,w,h,view.Get(),640,480,layers.get());
+        else draw(expected_pixels,w,h,view.Get(),image_width,image_height);
         context->OMSetRenderTargets(0,nullptr,nullptr);
         context->CopyResource(readback.Get(),target.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(readback.Get(),0,D3D11_MAP_READ,0,&data));
-        const auto area=sr::display_viewport(w,h);
         bool same=true;
+        unsigned maximum_error=0;
         for(unsigned y=0;y<h;++y) {
             const auto* row=reinterpret_cast<const std::uint32_t*>(
                 static_cast<const unsigned char*>(data.pData)+y*data.RowPitch);
             for(unsigned x=0;x<w;++x) {
                 const auto expected=x<area.x || x>=area.x+area.width || y<area.y || y>=area.y+area.height
-                    ?0xff000000u:pixels[(y-area.y)*sr::output_width+x-area.x];
-                same=same && row[x]==expected;
+                    ?0xff000000u:expected_pixels[(y-area.y)*image_width+x-area.x];
+                if(layers) {
+                    for(unsigned shift:{0u,8u,16u}) {
+                        const auto error=unsigned(std::abs(int((row[x]>>shift)&255)-int((expected>>shift)&255)));
+                        maximum_error=std::max(maximum_error,error);same=same && error<=2;
+                    }
+                } else same=same && row[x]==expected;
             }
         }
         context->Unmap(readback.Get(),0);
-        if(!same)throw std::runtime_error("GPU native output or letterbox readback differs");
+        if(!same)throw std::runtime_error("GPU output/readback differs at "+std::to_string(w)+"x"+std::to_string(h)+" max channel error "+std::to_string(maximum_error));
     }
 }
 #endif
@@ -418,7 +527,7 @@ struct Presenter::Impl {
                 record.begin_qpc = qpc_now();
 
 #endif
-                const bool visible = renderer.present(active.pixels);
+                const bool visible = renderer.present(active.pixels,active.layers.get());
                 available = !visible;
 
 #if SR_DIAGNOSTICS
@@ -499,6 +608,17 @@ void Presenter::present_at(const std::vector<std::uint32_t>& pixels,
     p->mailbox.push(pixels, due, field);
     ResetEvent(p->drained);
     p->changed.notify_one();
+}
+void Presenter::present_layers_at(const sr::DisplayLayers& layers,sr::host::Deadline due,std::uint64_t field) {
+    p->require_owner();
+    // Copy before returning: the core/preparation workers may immediately
+    // advance and recycle their field buffers while DXGI is still waiting.
+    auto captured=std::make_shared<const sr::DisplayLayers>(layers);
+    std::lock_guard lock(p->mutex);
+    if(p->error)std::rethrow_exception(p->error);
+    if(p->stopping)throw std::runtime_error("Presentation worker stopped");
+    p->mailbox.push({},due,field,std::move(captured));
+    ResetEvent(p->drained);p->changed.notify_one();
 }
 
 #if SR_DIAGNOSTICS

@@ -31,7 +31,7 @@ inline std::vector<std::uint32_t> bezel_to_output(std::vector<std::uint32_t> sou
     }
     return result;
 }
-// Hosts scale the finished 4:3 image proportionally and letterbox other shapes.
+// Hosts compose into this current 4:3 viewport and letterbox other shapes.
 struct DisplayViewport { unsigned x,y,width,height; };
 constexpr DisplayViewport display_viewport(unsigned width,unsigned height) {
     unsigned w=width,h=height;

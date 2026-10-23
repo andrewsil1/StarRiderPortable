@@ -39,6 +39,7 @@ class Presenter : public sr::host::VideoOutput {
     void present(const std::vector<std::uint32_t> &pixels);
     void present_at(const std::vector<std::uint32_t> &pixels,
                     std::chrono::steady_clock::time_point deadline, std::uint64_t field_id) override;
+    void present_layers_at(const sr::DisplayLayers& layers,sr::host::Deadline deadline,std::uint64_t field) override;
 #if SR_DIAGNOSTICS
     void verify_pixels();
 #endif

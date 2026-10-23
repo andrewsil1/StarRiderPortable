@@ -6,6 +6,7 @@
 #include <vector>
 #include <stdexcept>
 #include <algorithm>
+#include "display_layers.hpp"
 
 // Pure scheduling policy. Caller serializes access. Every pixel buffer is
 // allocated once; ownership swaps prevent the consumer seeing a mutable image.
@@ -17,6 +18,7 @@ class PresentationMailbox {
         std::vector<std::uint32_t> pixels = std::vector<std::uint32_t>(640 * 480);
         Clock::time_point due{};
         std::uint64_t field = 0;
+        std::shared_ptr<const sr::DisplayLayers> layers;
     };
 
 #if SR_DIAGNOSTICS
@@ -28,8 +30,8 @@ class PresentationMailbox {
     std::size_t size() const { return count; }
     Clock::time_point next_due() const { return frames[head].due; }
     void push(const std::vector<std::uint32_t>& pixels, Clock::time_point due,
-              std::uint64_t field) {
-        if (pixels.size() != 640 * 480)
+              std::uint64_t field,std::shared_ptr<const sr::DisplayLayers> layers={}) {
+        if (!layers && pixels.size() != 640 * 480)
             throw std::runtime_error("Invalid presentation image size");
         if (have_due && due < last_due)
             throw std::runtime_error("Presentation deadlines must be nondecreasing");
@@ -41,7 +43,8 @@ class PresentationMailbox {
             SR_DIAGNOSTIC(++replaced;)
         }
         auto& f = frames[(head + count) % frames.size()];
-        std::copy(pixels.begin(), pixels.end(), f.pixels.begin());
+        if(!layers)std::copy(pixels.begin(), pixels.end(), f.pixels.begin());
+        f.layers=std::move(layers);
         f.due = due;
         f.field = field;
         ++count;

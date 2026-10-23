@@ -1,6 +1,7 @@
 #pragma once
 #include "core.hpp"
 #include "disc_audio.hpp"
+#include "display_layers.hpp"
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -44,6 +45,13 @@ struct VideoOutput {
     // a synchronous backend may wait here. Returns have backend-specific meaning.
     virtual void present_at(const std::vector<std::uint32_t>& pixels,
                             Deadline deadline, std::uint64_t field) = 0;
+    // Live hosts preserve native overlay cells until their final viewport is
+    // known. The default supports simple adapters with canonical-size output.
+    virtual void present_layers_at(const DisplayLayers& layers,Deadline deadline,std::uint64_t field) {
+        DisplayCompositor compositor;std::vector<std::uint32_t> pixels;
+        compositor.compose(layers,output_width,output_height,pixels);
+        present_at(pixels,deadline,field);
+    }
     virtual void check_error() const = 0;
 };
 struct Waiter {

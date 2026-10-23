@@ -2,6 +2,7 @@
 #include "audio_output.hpp"
 #include "host.hpp"
 #include "linux_options.hpp"
+#include "sdl_coverage.hpp"
 #include <SDL.h>
 #include <array>
 #include <map>
@@ -23,15 +24,26 @@ class Video final : public host::VideoOutput {
     SDL_Window* window_=nullptr;
     SDL_Renderer* renderer_=nullptr;
     SDL_Texture* texture_=nullptr;
+    unsigned texture_width_=640,texture_height_=480;
+    bool integer_scale_=false;
+    DisplayCompositor compositor_;
+    std::vector<std::uint32_t> composed_;
+    std::unique_ptr<GpuCoverage> gpu_;
+    void upload(const std::vector<std::uint32_t>& pixels,unsigned width,unsigned height);
+    void draw_layers(const DisplayLayers& layers);
   public:
     explicit Video(const Options& options);
     ~Video() override;
     Video(const Video&)=delete;
     Video& operator=(const Video&)=delete;
     SDL_Window* window() const {return window_;}
+    std::pair<unsigned,unsigned> output_size() const;
     void present_at(const std::vector<std::uint32_t>& pixels,host::Deadline deadline,std::uint64_t field) override;
+    void present_layers_at(const DisplayLayers& layers,host::Deadline deadline,std::uint64_t field) override;
     void check_error() const override {}
     std::vector<std::uint32_t> readback() const;
+    std::vector<std::uint32_t> readback_layers(const DisplayLayers& layers);
+    std::vector<std::uint32_t> readback_layers_at(const DisplayLayers& layers,unsigned width,unsigned height);
 };
 
 class Controls final : public host::Controls {

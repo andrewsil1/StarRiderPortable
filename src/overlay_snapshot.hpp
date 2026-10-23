@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 #include "display_geometry.hpp"
+#include "coverage_overlay.hpp"
 
 namespace sr {
 namespace detail {
@@ -45,6 +46,19 @@ class OverlaySnapshot {
     friend OverlaySnapshot capture_overlay();
     friend class detail::OverlayScanout;
 public:
+    void texture_pixels(std::vector<std::uint32_t>& pixels) const {
+        pixels.resize(320*260);
+        std::fill(pixels.begin()+320*256,pixels.end(),0);
+        for(unsigned y=0;y<256;++y)for(unsigned x=0;x<320;++x) {
+            const auto packed=bytes[(x/2)*256+y];
+            const auto index=(x&1)?packed&15:packed>>4;
+            pixels[y*320+x]=(index || rows[y].opaque)?rows[y].palette[index]|0xff000000u:0;
+        }
+    }
+    void composite_coverage(std::vector<std::uint32_t>& image,unsigned width,unsigned height,
+                            detail::CoverageOverlay& renderer) const {
+        renderer.composite(image,width,height,bytes.data(),rows.data());
+    }
     void composite(std::vector<std::uint32_t>& screen,
                    const std::vector<std::uint32_t>& video) const {
         detail::composite_overlay(screen,video,bytes.data(),nullptr,false,rows.data());

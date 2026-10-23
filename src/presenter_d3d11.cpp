@@ -1,0 +1,572 @@
+#include "presenter_d3d11.hpp"
+#include "display_geometry.hpp"
+#include "presentation_mailbox.hpp"
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <exception>
+#include <array>
+#include <fstream>
+#include <cstring>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <dxgi1_3.h>
+#include <stdexcept>
+#include <wrl/client.h>
+
+using Microsoft::WRL::ComPtr;
+namespace {
+void check(HRESULT hr) {
+    if (FAILED(hr))
+        throw std::runtime_error("Direct3D presentation error " + std::to_string(unsigned(hr)));
+}
+ComPtr<ID3DBlob> shader(const char *source, const char *entry, const char *profile) {
+    ComPtr<ID3DBlob> code, errors;
+    HRESULT hr = D3DCompile(source, strlen(source), nullptr, nullptr, nullptr, entry, profile,
+                            D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    if (FAILED(hr))
+        throw std::runtime_error(errors ? static_cast<const char *>(errors->GetBufferPointer())
+                                        : "Shader compile failed");
+    return code;
+}
+constexpr char shaders[] = R"(
+struct Vertex { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
+Vertex vs(uint id : SV_VertexID) {
+    Vertex v;
+    v.uv = float2((id << 1) & 2, id & 2);
+    v.position = float4(v.uv.x * 2 - 1, 1 - v.uv.y * 2, 0, 1);
+    return v;
+}
+Texture2D image : register(t0);
+SamplerState pixels : register(s0);
+float4 ps(Vertex v) : SV_TARGET { return image.Sample(pixels, v.uv); }
+)";
+struct WindowHandle {
+    HANDLE value = nullptr;
+    WindowHandle() = default;
+    WindowHandle(const WindowHandle&) = delete;
+    WindowHandle& operator=(const WindowHandle&) = delete;
+    ~WindowHandle() { if (value) CloseHandle(value); }
+    operator HANDLE() const { return value; }
+    WindowHandle& operator=(HANDLE handle) {
+        if (value) CloseHandle(value);
+        value = handle;
+        return *this;
+    }
+};
+} // namespace
+struct Renderer {
+#if SR_DIAGNOSTICS
+    using Stats = Presenter::Stats;
+#endif
+    explicit Renderer(HWND window);
+    bool present(const std::vector<std::uint32_t>& pixels);
+#if SR_DIAGNOSTICS
+    Stats stats() const;
+#endif
+#if SR_DIAGNOSTICS
+    void verify_pixels();
+#endif
+    HWND window;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGISwapChain2> swap;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11Texture2D> upload;
+    ComPtr<ID3D11ShaderResourceView> source;
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11SamplerState> sampler;
+    WindowHandle latency;
+    unsigned width = 0, height = 0;
+    bool occluded = false;
+    SR_DIAGNOSTIC(std::wstring adapter_name;)
+    void draw(const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h, ID3D11RenderTargetView *rt) {
+        D3D11_MAPPED_SUBRESOURCE data{};
+        check(context->Map(upload.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &data));
+        for (unsigned y = 0; y < 480; ++y)
+            memcpy(static_cast<unsigned char *>(data.pData) + y * data.RowPitch, pixels.data() + y * 640,
+                   640 * 4);
+        context->Unmap(upload.Get(), 0);
+        const auto area=sr::display_viewport(w,h);
+        constexpr float black[4]={0,0,0,1};
+        context->ClearRenderTargetView(rt,black);
+        D3D11_VIEWPORT viewport{float(area.x),float(area.y),float(area.width),float(area.height),0,1};
+        context->RSSetViewports(1, &viewport);
+        context->OMSetRenderTargets(1, &rt, nullptr);
+        context->IASetInputLayout(nullptr);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(vs.Get(), nullptr, 0);
+        context->PSSetShader(ps.Get(), nullptr, 0);
+        auto image = source.Get();
+        auto filter = sampler.Get();
+        context->PSSetShaderResources(0, 1, &image);
+        context->PSSetSamplers(0, 1, &filter);
+        context->Draw(3, 0);
+    }
+    void resize(unsigned w, unsigned h) {
+        if (w == width && h == height)
+            return;
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+        target.Reset();
+        check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN,
+                                  DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT));
+        ComPtr<ID3D11Texture2D> buffer;
+        check(swap->GetBuffer(0, IID_PPV_ARGS(&buffer)));
+        check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
+        width = w;
+        height = h;
+    }
+};
+Renderer::Renderer(HWND window) : window(window) {
+    auto p = this;
+    check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                            nullptr, 0, D3D11_SDK_VERSION, &p->device, nullptr, &p->context));
+    ComPtr<IDXGIDevice> dxgi_device;
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIFactory2> factory;
+    check(p->device.As(&dxgi_device));
+    check(dxgi_device->GetAdapter(&adapter));
+    SR_DIAGNOSTIC(DXGI_ADAPTER_DESC adapter_desc{};
+    check(adapter->GetDesc(&adapter_desc));
+    p->adapter_name = adapter_desc.Description;)
+    check(adapter->GetParent(IID_PPV_ARGS(&factory)));
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.Scaling = DXGI_SCALING_STRETCH;
+    desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    ComPtr<IDXGISwapChain1> swap;
+    check(factory->CreateSwapChainForHwnd(p->device.Get(), window, &desc, nullptr, nullptr, &swap));
+    check(factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER));
+    check(swap.As(&p->swap));
+    check(p->swap->SetMaximumFrameLatency(1));
+    p->latency = p->swap->GetFrameLatencyWaitableObject();
+    if (!p->latency)
+        throw std::runtime_error("No DXGI frame-latency wait handle");
+    auto vertex = shader(shaders, "vs", "vs_4_0"), pixel = shader(shaders, "ps", "ps_4_0");
+    check(
+        p->device->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &p->vs));
+    check(p->device->CreatePixelShader(pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &p->ps));
+    D3D11_TEXTURE2D_DESC texture{};
+    texture.Width = 640;
+    texture.Height = 480;
+    texture.MipLevels = texture.ArraySize = 1;
+    texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    texture.SampleDesc.Count = 1;
+    texture.Usage = D3D11_USAGE_DYNAMIC;
+    texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    texture.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    check(p->device->CreateTexture2D(&texture, nullptr, &p->upload));
+    check(p->device->CreateShaderResourceView(p->upload.Get(), nullptr, &p->source));
+    D3D11_SAMPLER_DESC sample{};
+    sample.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    sample.AddressU = sample.AddressV = sample.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sample.MaxLOD = D3D11_FLOAT32_MAX;
+    check(p->device->CreateSamplerState(&sample, &p->sampler));
+}
+bool Renderer::present(const std::vector<std::uint32_t> &pixels) {
+    auto p = this;
+    if (pixels.size() != 640 * 480)
+        throw std::runtime_error("Invalid presentation image size");
+    RECT client{};
+    if (!GetClientRect(p->window, &client))
+        throw std::runtime_error("Presentation HWND was destroyed before its worker");
+    unsigned width = client.right, height = client.bottom;
+    if (!width || !height)
+        return false;
+    if (p->occluded) {
+        auto hr = p->swap->Present(0, DXGI_PRESENT_TEST);
+        if (hr == DXGI_STATUS_OCCLUDED)
+            return false;
+        check(hr);
+        p->occluded = false;
+    }
+    p->resize(width, height);
+    p->draw(pixels, width, height, p->target.Get());
+    auto hr = p->swap->Present(1, 0);
+    p->occluded = hr == DXGI_STATUS_OCCLUDED;
+    check(hr);
+    return !p->occluded;
+}
+
+#if SR_DIAGNOSTICS
+Presenter::Stats Renderer::stats() const {
+    auto p = this;
+    DXGI_FRAME_STATISTICS s{};
+    if (FAILED(p->swap->GetFrameStatistics(&s)))
+        return {};
+    return {true, s.PresentCount, s.PresentRefreshCount, s.SyncQPCTime.QuadPart};
+}
+#endif
+
+#if SR_DIAGNOSTICS
+void Renderer::verify_pixels() {
+    std::vector<std::uint32_t> pixels(sr::output_pixels);
+    for(unsigned y=0;y<sr::output_height;++y)for(unsigned x=0;x<sr::output_width;++x)
+        pixels[y*sr::output_width+x]=0xff000000u|((x&255)<<16)|((y&255)<<8)|((x^y)&255);
+    // Native output must upload 1:1. Additional target shapes verify that
+    // ordinary letterboxing never applies a second aspect correction.
+    for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{640u,520u}}) {
+        const auto [w,h]=dimensions;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=1;
+        desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
+        desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+        ComPtr<ID3D11Texture2D> target,readback;
+        ComPtr<ID3D11RenderTargetView> view;
+        check(device->CreateTexture2D(&desc,nullptr,&target));
+        check(device->CreateRenderTargetView(target.Get(),nullptr,&view));
+        desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        check(device->CreateTexture2D(&desc,nullptr,&readback));
+        draw(pixels,w,h,view.Get());
+        context->OMSetRenderTargets(0,nullptr,nullptr);
+        context->CopyResource(readback.Get(),target.Get());
+        D3D11_MAPPED_SUBRESOURCE data{};
+        check(context->Map(readback.Get(),0,D3D11_MAP_READ,0,&data));
+        const auto area=sr::display_viewport(w,h);
+        bool same=true;
+        for(unsigned y=0;y<h;++y) {
+            const auto* row=reinterpret_cast<const std::uint32_t*>(
+                static_cast<const unsigned char*>(data.pData)+y*data.RowPitch);
+            for(unsigned x=0;x<w;++x) {
+                const auto expected=x<area.x || x>=area.x+area.width || y<area.y || y>=area.y+area.height
+                    ?0xff000000u:pixels[(y-area.y)*sr::output_width+x-area.x];
+                same=same && row[x]==expected;
+            }
+        }
+        context->Unmap(readback.Get(),0);
+        if(!same)throw std::runtime_error("GPU native output or letterbox readback differs");
+    }
+}
+#endif
+
+namespace {
+
+#if SR_DIAGNOSTICS
+std::int64_t qpc_now() {
+    LARGE_INTEGER value;
+    QueryPerformanceCounter(&value);
+    return value.QuadPart;
+}
+#endif
+
+// DXGI may synchronously send messages to its HWND's owner. Pump sent messages
+// during construction, verification, and joining, otherwise the UI and renderer
+// can deadlock. Posted input/paint messages remain for the normal message loop.
+bool wait_with_sent_messages(HANDLE event, DWORD timeout = INFINITE) {
+    const auto start = GetTickCount64();
+    for (;;) {
+        const auto elapsed = GetTickCount64() - start;
+        const DWORD remaining = timeout == INFINITE ? INFINITE :
+            (elapsed >= timeout ? 0 : timeout - DWORD(elapsed));
+        const auto result = MsgWaitForMultipleObjects(1, &event, FALSE, remaining, QS_SENDMESSAGE);
+        if (result == WAIT_OBJECT_0) return true;
+        if (result == WAIT_TIMEOUT) return false;
+        if (result != WAIT_OBJECT_0 + 1)
+            throw std::runtime_error("Presentation worker wait failed");
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    }
+}
+}
+
+struct Presenter::Impl {
+    std::mutex mutex;
+    std::condition_variable changed;
+    PresentationMailbox mailbox;
+    std::thread worker;
+    HANDLE stop = nullptr, ready = nullptr, done = nullptr, drained = nullptr;
+    bool stopping = false;
+    SR_DIAGNOSTIC(HANDLE verified = nullptr; bool verify_requested = false;)
+    std::exception_ptr error;
+    SR_DIAGNOSTIC(Stats snapshot;)
+    SR_DIAGNOSTIC(std::wstring adapter;)
+
+#if SR_DIAGNOSTICS
+    std::array<PresentationRecord, 65536> records{};
+    std::size_t record_count = 0;
+
+#endif
+    std::uint64_t sequence = 0;
+    const std::thread::id owner = std::this_thread::get_id();
+
+#if SR_DIAGNOSTICS
+    const PresentationMailbox::Clock::time_point clock_origin = PresentationMailbox::Clock::now();
+    const std::int64_t qpc_origin = qpc_now();
+    std::int64_t qpc_frequency = 0;
+
+#endif
+    Impl() {
+
+#if SR_DIAGNOSTICS
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        qpc_frequency = frequency.QuadPart;
+
+#endif
+        stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        SR_DIAGNOSTIC(verified = CreateEventW(nullptr, TRUE, FALSE, nullptr);)
+        drained = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+        if (!stop || !ready || !done || !drained SR_DIAGNOSTIC(|| !verified)) {
+            close_handles();
+            throw std::runtime_error("Cannot create presentation worker events");
+        }
+    }
+    void close_handles() {
+        for (auto event : {stop, ready, done, drained SR_DIAGNOSTIC(, verified)}) if (event) CloseHandle(event);
+    }
+    ~Impl() {
+        if (worker.joinable()) {
+            {
+                std::lock_guard lock(mutex);
+                stopping = true;
+            }
+            SetEvent(stop);
+            changed.notify_all();
+            // Destruction is required on the HWND/UI owner thread.
+            // Keep resources alive until all in-flight D3D work has returned.
+            try { wait_with_sent_messages(done); } catch (...) {}
+            worker.join();
+        }
+        close_handles();
+    }
+    void require_owner() const {
+        if (std::this_thread::get_id() != owner)
+            throw std::runtime_error("Presentation calls require the HWND owner thread");
+    }
+#if SR_DIAGNOSTICS
+    std::int64_t deadline_qpc(PresentationMailbox::Clock::time_point due) const {
+        return qpc_origin + std::int64_t(std::chrono::duration<double>(due - clock_origin).count()
+                                        * double(qpc_frequency));
+    }
+#endif
+    void run(HWND window) noexcept {
+        try {
+            // Every D3D/DXGI object, its latency handle, and their destruction
+            // belong to this thread. Only immutable pixel snapshots cross it.
+            Renderer renderer(window);
+            PresentationMailbox::Frame active;
+            SR_DIAGNOSTIC({
+                std::lock_guard lock(mutex);
+                adapter = renderer.adapter_name;
+            })
+            SetEvent(ready);
+            SR_DIAGNOSTIC(Stats previous;)
+            bool available = false;
+            for (;;) {
+                {
+                    std::unique_lock lock(mutex);
+                    changed.wait(lock, [&] { return stopping SR_DIAGNOSTIC(|| verify_requested) || mailbox.size(); });
+                    if (stopping) break;
+
+#if SR_DIAGNOSTICS
+                    if (verify_requested) {
+                        verify_requested = false;
+                        lock.unlock();
+                        renderer.verify_pixels();
+                        SetEvent(verified);
+                        continue;
+                    }
+
+#endif
+                    const auto due = mailbox.next_due();
+                    if (PresentationMailbox::Clock::now() < due) {
+                        changed.wait_until(lock, due);
+                        continue;
+                    }
+                }
+                // Never hold the queue mutex over compositor availability. Stop
+                // interrupts a locked/occluded desktop's wait; 100 ms polls keep
+                // verification and occlusion recovery responsive without spins.
+                if (!available) {
+                    HANDLE events[]{stop, renderer.latency};
+                    const auto wait = WaitForMultipleObjects(2, events, FALSE, 100);
+                    if (wait == WAIT_OBJECT_0) break;
+                    if (wait == WAIT_TIMEOUT) {
+                        auto test = renderer.swap->Present(0, DXGI_PRESENT_TEST);
+                        if (test != DXGI_STATUS_OCCLUDED) check(test);
+                        continue;
+                    }
+                    if (wait != WAIT_OBJECT_0 + 1)
+                        throw std::runtime_error("DXGI frame-latency wait failed");
+                    // Keep this grant until an image was actually submitted.
+                    // Expiring a queued image must not consume the only signal.
+                    available = true;
+                }
+                const auto now = PresentationMailbox::Clock::now();
+                {
+                    std::lock_guard lock(mutex);
+                    if (stopping) break;
+                    // Select after waiting, so fields made obsolete while DWM
+                    // blocked are replaced rather than presented in a burst.
+                    if (!mailbox.take_due(now, active)) {
+                        if (!mailbox.size()) SetEvent(drained);
+                        continue;
+                    }
+                }
+
+#if SR_DIAGNOSTICS
+                PresentationRecord record;
+                record.field = active.field;
+                record.due_qpc = deadline_qpc(active.due);
+                record.begin_qpc = qpc_now();
+
+#endif
+                const bool visible = renderer.present(active.pixels);
+                available = !visible;
+
+#if SR_DIAGNOSTICS
+                record.return_qpc = qpc_now();
+                auto display = renderer.stats();
+
+#endif
+                std::lock_guard lock(mutex);
+                if (!mailbox.size()) SetEvent(drained);
+
+#if SR_DIAGNOSTICS
+                snapshot.valid = display.valid;
+                snapshot.present_count = display.present_count;
+                snapshot.refresh_count = display.refresh_count;
+                snapshot.sync_qpc = display.sync_qpc;
+                snapshot.maximum_age_ms = std::max(snapshot.maximum_age_ms,
+                    std::chrono::duration<double, std::milli>(now - active.due).count());
+                if (!visible) {
+                    ++snapshot.hidden;
+                    continue;
+                }
+                ++snapshot.presented;
+                // A refresh delta excess estimates native refresh repeats. It
+                // is unavailable on unsupported statistics/disjoint epochs and
+                // is not a claim about physical scanout or photon timing.
+                // Successful statistics can initially contain zero counters,
+                // before DWM supplies its desktop refresh epoch. Do not count
+                // that first epoch jump as repeated refreshes.
+                if (display.valid && previous.valid && previous.present_count > 0 &&
+                    previous.refresh_count > 0 && display.present_count >= previous.present_count &&
+                    display.refresh_count >= previous.refresh_count) {
+                    const auto frames = display.present_count - previous.present_count;
+                    const auto refreshes = display.refresh_count - previous.refresh_count;
+                    if (refreshes > frames) snapshot.refresh_repeats_estimate += refreshes - frames;
+                }
+                previous = display;
+                record.present_count = display.present_count;
+                record.refresh_count = display.refresh_count;
+                record.dxgi_valid = display.valid;
+                if (record_count < records.size()) records[record_count++] = record;
+                else ++snapshot.log_overflow;
+
+#endif
+            }
+        } catch (...) {
+            std::lock_guard lock(mutex);
+            error = std::current_exception();
+        }
+        SetEvent(ready);
+        SR_DIAGNOSTIC(SetEvent(verified);)
+        SetEvent(drained);
+        SetEvent(done);
+    }
+};
+
+Presenter::Presenter(HWND window) : p(std::make_unique<Impl>()) {
+    if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId())
+        throw std::runtime_error("Presenter must be constructed on its HWND owner thread");
+    p->worker = std::thread([state = p.get(), window] { state->run(window); });
+    wait_with_sent_messages(p->ready);
+    check_error();
+}
+Presenter::~Presenter() = default;
+void Presenter::check_error() const {
+    std::lock_guard lock(p->mutex);
+    if (p->error) std::rethrow_exception(p->error);
+}
+void Presenter::present(const std::vector<std::uint32_t>& pixels) {
+    p->require_owner();
+    present_at(pixels, PresentationMailbox::Clock::now(), ++p->sequence);
+}
+void Presenter::present_at(const std::vector<std::uint32_t>& pixels,
+                          std::chrono::steady_clock::time_point due, std::uint64_t field) {
+    p->require_owner();
+    std::lock_guard lock(p->mutex);
+    if (p->error) std::rethrow_exception(p->error);
+    if (p->stopping) throw std::runtime_error("Presentation worker stopped");
+    p->mailbox.push(pixels, due, field);
+    ResetEvent(p->drained);
+    p->changed.notify_one();
+}
+
+#if SR_DIAGNOSTICS
+Presenter::Stats Presenter::stats() const {
+    std::lock_guard lock(p->mutex);
+    if (p->error) std::rethrow_exception(p->error);
+    auto value = p->snapshot;
+    value.enqueued = p->mailbox.submitted;
+    value.replaced = p->mailbox.replaced;
+    value.expired = p->mailbox.expired;
+    value.queue_depth = unsigned(p->mailbox.size());
+    value.queue_high_water = p->mailbox.high_water;
+    value.maximum_queue_age_ms = std::chrono::duration<double, std::milli>(
+        p->mailbox.maximum_observed_age).count();
+    return value;
+}
+#endif
+
+#if SR_DIAGNOSTICS
+std::wstring Presenter::device_name() const {
+    std::lock_guard lock(p->mutex);
+    if (p->error) std::rethrow_exception(p->error);
+    return p->adapter;
+}
+#endif
+
+#if SR_DIAGNOSTICS
+std::vector<Presenter::PresentationRecord> Presenter::presentation_records() const {
+    std::lock_guard lock(p->mutex);
+    if (p->error) std::rethrow_exception(p->error);
+    return {p->records.begin(), p->records.begin() + p->record_count};
+}
+#endif
+
+bool Presenter::drain(std::chrono::milliseconds timeout) {
+    p->require_owner();
+    if (timeout.count() < 0 || timeout.count() >= INFINITE)
+        throw std::runtime_error("Invalid presentation drain timeout");
+    const bool complete = wait_with_sent_messages(p->drained, DWORD(timeout.count()));
+    check_error();
+    return complete;
+}
+
+#if SR_DIAGNOSTICS
+void Presenter::write_telemetry(const std::filesystem::path& path) const {
+    const auto records = presentation_records();
+    std::ofstream output(path);
+    output << "field,due_qpc,begin_qpc,return_qpc,present_count,refresh_count,dxgi_valid\n";
+    for (const auto& value : records)
+        output << value.field << ',' << value.due_qpc << ',' << value.begin_qpc << ','
+               << value.return_qpc << ',' << value.present_count << ',' << value.refresh_count
+               << ',' << value.dxgi_valid << '\n';
+    if (!output) throw std::runtime_error("Presentation telemetry write failed");
+}
+#endif
+
+#if SR_DIAGNOSTICS
+void Presenter::verify_pixels() {
+    p->require_owner();
+    {
+        std::lock_guard lock(p->mutex);
+        if (p->error) std::rethrow_exception(p->error);
+        ResetEvent(p->verified);
+        p->verify_requested = true;
+    }
+    p->changed.notify_one();
+    wait_with_sent_messages(p->verified);
+    check_error();
+}
+#endif
+

@@ -1,0 +1,237 @@
+#include "sdl_host.hpp"
+#include "frontend.hpp"
+#include "media.hpp"
+#include "sound_board.hpp"
+#include "timing.hpp"
+#include "field_pipeline.hpp"
+#include "staged_worker.hpp"
+#include "worker_partition.hpp"
+#include "field_output_audit.hpp"
+#include <csignal>
+#include <atomic>
+#include <fstream>
+#include <iostream>
+
+namespace {
+// Signals may arrive on a board/decoder thread as well as the SDL owner.
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> interrupted=false;
+void interrupt(int) {interrupted.store(true,std::memory_order_relaxed);}
+struct ControlField {sr::Input input;bool hide_bezel;unsigned ordinal;};
+struct CapturedField {
+    sr::PreparedField field;bool hide_bezel;unsigned ordinal;
+    SR_DIAGNOSTIC(std::string checkpoint;)
+};
+struct Picture {
+    sr::VideoRequest request;
+    std::vector<std::uint32_t> pixels;
+    std::vector<short> pcm;
+    unsigned ordinal;
+    SR_DIAGNOSTIC(double core_ms=0,preparation_ms=0;)
+    SR_DIAGNOSTIC(std::string checkpoint;)
+};
+#if SR_DIAGNOSTICS
+sr::Input replay_input(const std::vector<unsigned char>& bytes,unsigned field) {
+    if(std::size_t(field)*2+1>=bytes.size())throw std::runtime_error("Replay exhausted");
+    const unsigned mask=bytes[field*2]|(unsigned(bytes[field*2+1])<<8);
+    return {bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+        bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
+}
+#endif
+}
+int main(int argc,char** argv) {
+    try {
+        using namespace sr::linux_host;
+        const auto options=parse_options(std::vector<std::string>(argv+1,argv+argc));
+        if(options.help) {std::cout<<usage();return 0;}
+        if(options.list_drivers) {list_drivers();return 0;}
+        sr::WorkerPartition partition(options.worker_affinity && !options.test_inputs && !options.list_devices);
+        Session session(options);
+        if(options.list_devices) {list_devices();return 0;}
+        std::signal(SIGINT,interrupt);std::signal(SIGTERM,interrupt);
+        std::unique_ptr<Video> video;
+        if(options.video_driver!="none")video=std::make_unique<Video>(options);
+        Controls controls(video ? video->window() : nullptr,options);Waiter waiter;
+        if(options.test_inputs) {
+            std::vector<std::uint32_t> pixels(640*480,0xff101010);
+            std::string previous;
+            sr::FrameCadence cadence(true);auto deadline=std::chrono::steady_clock::now();
+            for(unsigned field=0;!interrupted && (!options.frames || field<options.frames);++field) {
+                controls.pump();const auto input=controls.sample();if(controls.quit_requested())break;
+                const std::string report=controls.axis_report()+"steer="+std::to_string(input.steering_position)+
+                    " throttle="+std::to_string(input.throttle_position)+" brake="+std::to_string(input.down)+" buttons="+
+                    std::to_string(input.turbo)+std::to_string(input.gear)+std::to_string(input.coin)+
+                    std::to_string(input.start1)+std::to_string(input.start2)+
+                    " Gray="+(input.steering_position<0 ? "-" : std::to_string(sr::cabinet::steering_bits(input.steering_position)))+
+                    "/"+(input.throttle_position<0 ? "-" : std::to_string(sr::cabinet::throttle_bits(input.throttle_position)));
+                if(report!=previous) {std::cout<<report<<std::endl;if(video)SDL_SetWindowTitle(video->window(),report.c_str());previous=report;}
+                if(video)video->present_at(pixels,deadline,field);deadline+=cadence.next();waiter.until(deadline);
+            }
+            return 0;
+        }
+        // Seed a new per-user state location from the supplied asset NVRAM,
+        // preserving the established startup configuration on first launch.
+        sr::load(options.assets,std::filesystem::exists(options.nvram) ? options.nvram : std::filesystem::path{});
+        sr::use_disc_sync_timing();
+        sr::SoundBoard sound(options.assets);sr::connect_sound(&sound);
+        struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;
+        const auto file=options.assets/"video/StarRider_H264.mp4";sr::load_disc_data(file);
+#if SR_DIAGNOSTICS
+        std::vector<unsigned char> replay;
+        sr::FieldOutputAudit audit;
+        if(!options.replay.empty()) {
+            std::ifstream in(options.replay,std::ios::binary);
+            if(!in)throw std::runtime_error("Cannot open replay");
+            replay.assign(std::istreambuf_iterator<char>(in),{});
+            if(replay.empty() || replay.size()%2)throw std::runtime_error("Invalid replay length");
+        }
+        for(unsigned field=0;field<options.warmup;++field) {
+            sr::tick(replay_input(replay,field));const auto effects=sr::take_sound_audio();
+            if(!options.metrics.empty())audit.observe_sound(effects);
+        }
+        struct Timing {double core,producer_wait,preparation,audio,present,work,late,timer;};std::vector<Timing> timings;
+        if(!options.metrics.empty())timings.reserve(options.frames);
+        auto milliseconds=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
+#endif
+        auto audio=options.no_audio ? std::unique_ptr<sr::host::AudioOutput>{} : make_sdl_audio(options);
+        Media media(file,std::unique_ptr<sr::host::AudioOutput>{});
+        const auto bezel=load_bezel(options.assets/"frontal/frontal.bmp");bool hide_bezel=options.no_bezel;
+        sr::FieldRenderer renderer;std::vector<std::uint32_t> pixels,output;
+        sr::FieldPacer pacer;unsigned rebases=0,fields=0;
+        // Core state has one owner; preparation sees only captured field copies.
+        // SDL events and device calls stay on main. The optional preparation
+        // stage overlaps their blocking waits, with two fields of lookahead and
+        // two recycled output buffers. Every normal-run field is consumed once.
+        auto compute=[&,configured=false](ControlField controls) mutable {
+            if(!configured){partition.board_thread();configured=true;}
+            CapturedField captured{sr::prepare_field(controls.input),controls.hide_bezel,controls.ordinal};
+            SR_DIAGNOSTIC(if(!options.metrics.empty())captured.checkpoint=audit.core(controls.ordinal+options.warmup+1,captured.field);)
+            return captured;
+        };
+        auto prepare=[&](CapturedField captured,std::vector<std::uint32_t> recycled) {
+            SR_DIAGNOSTIC(const auto began=std::chrono::steady_clock::now();)
+            Picture result{captured.field.request,std::move(recycled),{},captured.ordinal};
+            SR_DIAGNOSTIC(result.core_ms=captured.field.core_ms;)
+            SR_DIAGNOSTIC(result.checkpoint=std::move(captured.checkpoint);)
+            const auto& request=result.request;
+            if(request.redraw) {
+                if(renderer.needs_background(request))renderer.background(media.frame(request.frame),request);
+                if(request.step)media.prefetch_frame(request.frame+request.step);
+                renderer.composite(pixels,captured.field.overlay);
+                sr::FieldRenderer::cabinet(pixels,bezel,captured.hide_bezel,result.pixels);
+                const auto& effects=captured.field.effects;
+                result.pcm=media.audio(request.frame,request.step,false,effects,
+                    {true,request.transport_enabled,request.seek,unsigned(effects.size())});
+            }
+            SR_DIAGNOSTIC(result.preparation_ms=milliseconds(began,std::chrono::steady_clock::now());)
+            return result;
+        };
+        using BoardWorker=sr::OrderedWorker<ControlField,CapturedField>;
+        using Pipeline=sr::StagedWorker<ControlField,CapturedField,Picture,std::vector<std::uint32_t>>;
+        std::optional<BoardWorker> worker;
+        std::optional<Pipeline> pipeline;
+        if(options.prepare_ahead)pipeline.emplace(compute,prepare);else worker.emplace(compute);
+        std::cout<<"Threads: prepare_ahead="<<(options.prepare_ahead?"on":"off")
+                 <<" board_cpu="<<partition.board_cpu()<<'\n';
+        auto sample_input=[&](unsigned field) {
+            controls.pump();auto input=controls.sample();
+            if(controls.take_bezel_toggle())hide_bezel=!hide_bezel;
+#if SR_DIAGNOSTICS
+            if(!replay.empty())input=replay_input(replay,field+options.warmup);
+#else
+            (void)field;
+#endif
+            return ControlField{input,hide_bezel,field};
+        };
+        auto first_input=sample_input(0);
+        bool pending=!interrupted && !controls.quit_requested();
+        bool following=false;
+        if(pending) {
+            if(pipeline) {
+                std::optional<ControlField> next;
+                if(!options.frames || options.frames>1) {
+                    auto next_control=sample_input(1);
+                    if(!interrupted && !controls.quit_requested())next=std::move(next_control);
+                }
+                following=next.has_value();pipeline->start(std::move(first_input),std::move(next));
+            } else worker->submit(std::move(first_input));
+        }
+        while(pending && !interrupted && (!options.frames || fields<options.frames)) {
+#if SR_DIAGNOSTICS
+            const auto began=std::chrono::steady_clock::now();
+#endif
+            SR_DIAGNOSTIC(auto acquired=began;)
+            auto picture=[&]() {
+                if(pipeline) {
+                    auto result=pipeline->finish();
+                    SR_DIAGNOSTIC(acquired=std::chrono::steady_clock::now();)
+                    pending=following && !interrupted;
+                    if(pending) {
+                        std::optional<ControlField> next;
+                        if(!options.frames || fields+2<options.frames) {
+                            auto next_control=sample_input(fields+2);
+                            if(!interrupted && !controls.quit_requested())next=std::move(next_control);
+                            else pending=false;
+                        }
+                        if(pending) {
+                            following=next.has_value();pipeline->submit(std::move(next),std::move(output));
+                        }
+                    }
+                    return result;
+                }
+                auto captured=worker->finish();
+                SR_DIAGNOSTIC(acquired=std::chrono::steady_clock::now();)
+                pending=false;
+                if(!interrupted && (!options.frames || fields+1<options.frames)) {
+                    auto next=sample_input(fields+1);pending=!controls.quit_requested();
+                    if(pending)worker->submit(std::move(next));
+                }
+                return prepare(std::move(captured),std::move(output));
+            }();
+            if(picture.ordinal!=fields)throw std::runtime_error("Presentation field order changed");
+            const auto& request=picture.request;
+            SR_DIAGNOSTIC(const auto prepared_done=std::chrono::steady_clock::now();)
+            // Establish the same prepared-output release epoch as Windows.
+            // Device completion never becomes the following field's origin.
+            const auto completion=pacer.schedule(std::chrono::steady_clock::now());
+            waiter.until(completion.due);
+            SR_DIAGNOSTIC(const auto released=std::chrono::steady_clock::now();)
+            if(request.redraw && audio)audio->submit(picture.pcm);
+            SR_DIAGNOSTIC(const auto audio_done=std::chrono::steady_clock::now();)
+            if(request.redraw && video)video->present_at(picture.pixels,completion.due,fields);
+            const auto ready=std::chrono::steady_clock::now();
+#if SR_DIAGNOSTICS
+            if(!options.metrics.empty())timings.push_back({picture.core_ms,milliseconds(began,acquired),picture.preparation_ms,
+                milliseconds(released,audio_done),milliseconds(audio_done,ready),milliseconds(began,ready)-milliseconds(prepared_done,released),
+                std::max(0.,milliseconds(completion.due,ready)),milliseconds(prepared_done,released)});
+            if(!options.metrics.empty())audit.output(fields+options.warmup+1,picture.request,picture.pixels,picture.pcm,std::move(picture.checkpoint));
+#endif
+            output=std::move(picture.pixels);
+            // Keep field cadence across isolated late fields. Bound recovery after
+            // suspension so the host does not burst seconds of stale gameplay.
+            if(completion.rebased)++rebases;
+            ++fields;
+        }
+        // Join before saving NVRAM or disconnecting/destroying the sound board.
+        // Cancellation can abandon the bounded lookahead. Preparation may be
+        // waiting for core, so it must join before core/media lifetime ends.
+        if(pipeline)pipeline->stop();if(worker)worker->stop();
+        if(audio)audio->drain();
+        if(!options.no_save) {
+            if(!options.nvram.parent_path().empty())std::filesystem::create_directories(options.nvram.parent_path());
+            auto temporary=options.nvram;temporary+=".tmp";
+            sr::save(temporary);std::filesystem::rename(temporary,options.nvram);
+        }
+#if SR_DIAGNOSTICS
+        if(!options.metrics.empty()) {
+            std::ofstream out(options.metrics);if(!out)throw std::runtime_error("Cannot write metrics");
+            out<<"field,core_ms,producer_wait_ms,preparation_ms,audio_ms,present_ms,work_ms,lateness_ms,timer_ms\n";
+            for(unsigned i=0;i<timings.size();++i) {const auto& t=timings[i];out<<i<<','<<t.core<<','<<t.producer_wait<<','<<t.preparation<<','<<t.audio<<','<<t.present<<','<<t.work<<','<<t.late<<','<<t.timer<<'\n';}
+            if(!out)throw std::runtime_error("Cannot finish metrics");
+            if(options.frames && fields==options.frames && !interrupted)audit.require_last(options.warmup+fields);
+            audit.save(options.metrics);
+        }
+#endif
+        std::cout<<"fields="<<fields<<" deadline_rebases="<<rebases<<'\n';
+    }catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
+}

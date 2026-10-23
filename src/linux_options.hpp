@@ -1,0 +1,38 @@
+#pragma once
+#include "build_config.hpp"
+#include "cabinet_controls.hpp"
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sr::linux_host {
+struct Options {
+    std::filesystem::path assets, nvram;
+    std::string video_driver="auto", renderer="auto", audio_driver="auto", audio_device;
+    int display=0, drm_device=-1, width=640, height=480;
+    std::string fullscreen="off", scale="nearest";
+    bool vsync=true, integer_scale=false, no_audio=false, no_save=false, no_bezel=false;
+    bool prepare_ahead=false, worker_affinity=true;
+    bool grab_mouse=false, background_input=false, help=false, list_drivers=false;
+    bool list_devices=false, test_inputs=false, nvram_explicit=false;
+    unsigned audio_samples=512, audio_queue_ms=64, frames=0;
+    float axis_threshold=.35f;
+    int mouse_threshold=1;
+    std::string steering_axis="default:0",throttle_axis="none";
+    std::string drive_axis="auto";
+    cabinet::DriveCalibration drive;
+    cabinet::SteeringCalibration steering;
+    cabinet::ThrottleCalibration throttle;
+    std::vector<std::pair<std::string,std::string>> joysticks, bindings;
+#if SR_DIAGNOSTICS
+    std::filesystem::path replay, metrics;
+    unsigned warmup=0;
+#endif
+};
+struct ArgumentLayers {std::vector<std::string> config,cli,origins;};
+ArgumentLayers read_arguments(const std::vector<std::string>& args);
+Options parse_layers(const ArgumentLayers& layers,Options options={},bool require_assets=true);
+Options parse_options(const std::vector<std::string>& args);
+std::string usage();
+} // namespace sr::linux_host

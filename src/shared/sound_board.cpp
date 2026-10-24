@@ -231,3 +231,15 @@ std::vector<std::array<float, 2>> SoundBoard::take_audio() {
 }
 } // namespace sr
 
+
+namespace sr {
+void SoundBoard::checkpoint(StateArchive& a) {
+    cpu.checkpoint(a);host.checkpoint(a);command.checkpoint(a);status.checkpoint(a);reset_control.checkpoint(a);
+    ptm.checkpoint(a);for(auto& f:fifo)f.checkpoint(a);
+    a(gain,ram,elapsed_cycles,held,target,held_time,stall_start,phase,area,previous,filtered,dac_signal,signal_dirty,audio);
+    bool has=pending.has_value();a(has);
+    Pending p{};if(pending)p=*pending; a(p.address,p.value);
+    if(a.loading) {if(has)pending=p;else pending.reset();}
+    SR_DIAGNOSTIC(a(stats);)
+}
+}

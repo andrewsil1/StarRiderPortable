@@ -1,6 +1,7 @@
 // Minimal standalone host for the unmodified MAME PIA/FIFO device sources.
-// Implements callback binding and lifecycle services only; no chip logic.
+// Implements callback binding, lifecycle, and registered snapshot storage; no chip logic.
 #pragma once
+#include "state_archive.hpp"
 #include <cassert>
 #include <cstdint>
 #include <functional>
@@ -27,16 +28,18 @@ class device_t {
 public:
     device_t(machine_config const &,int,char const *,device_t *,u32) {}
     virtual ~device_t()=default;
+    void checkpoint(sr::StateArchive& a) {for(auto [pointer,size]:saved)a.bytes(pointer,size);}
     standalone_machine &machine() { return host; }
     const standalone_machine &machine() const { return host; }
 protected:
     virtual void device_resolve_objects() {}
     virtual void device_start() {}
     virtual void device_reset() {}
-    template<class T> void save_item(T const &) {}
+    template<class T> void save_item(T& value) {static_assert(std::is_trivially_copyable_v<T>);saved.emplace_back(&value,sizeof(value));}
     template<class... Args> void logerror(const char *,Args...) {}
 private:
     standalone_machine host;
+    std::vector<std::pair<void*,std::size_t>> saved;
 };
 template<class Callback> struct callback_binder {
     Callback *callback;

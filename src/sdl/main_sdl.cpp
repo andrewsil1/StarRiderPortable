@@ -4,6 +4,8 @@
 #include "sound_board.hpp"
 #include "timing.hpp"
 #include "field_pipeline.hpp"
+#include "startup.hpp"
+#include "startup_cache.hpp"
 #include "staged_worker.hpp"
 #include "worker_partition.hpp"
 #include "field_output_audit.hpp"
@@ -29,6 +31,8 @@ struct Picture {
     std::vector<short> pcm;
     unsigned ordinal;
     std::optional<sr::DisplayLayers> layers;
+    bool accelerating=false;
+    bool preview=false;
     SR_DIAGNOSTIC(double core_ms=0,preparation_ms=0;)
     SR_DIAGNOSTIC(std::string checkpoint;)
 };
@@ -52,7 +56,13 @@ int main(int argc,char** argv) {
         if(options.list_devices) {list_devices();return 0;}
         std::signal(SIGINT,interrupt);std::signal(SIGTERM,interrupt);
         std::unique_ptr<Video> video;
-        if(options.video_driver!="none")video=std::make_unique<Video>(options);
+        if(options.video_driver!="none") {
+            auto video_options=options;
+            // Sampled previews must not inherit the normal renderer's refresh
+            // wait. Restore the requested VSync setting at the startup boundary.
+            if(!options.real_time_startup && !options.test_inputs)video_options.vsync=false;
+            video=std::make_unique<Video>(video_options);
+        }
         Controls controls(video ? video->window() : nullptr,options);Waiter waiter;
         if(options.test_inputs) {
             std::vector<std::uint32_t> pixels(640*480,0xff101010);
@@ -104,21 +114,32 @@ int main(int argc,char** argv) {
         sr::FieldRenderer renderer;std::vector<std::uint32_t> output;
         SR_DIAGNOSTIC(sr::DisplayCompositor diagnostic_compositor;)
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
+        sr::Startup startup(options.real_time_startup);
+        sr::StartupCache cache(options.nvram,options.startup_cache && !options.real_time_startup && !options.no_save
+            SR_DIAGNOSTIC(&& replay.empty() && options.metrics.empty() && !options.warmup));
+        std::optional<sr::PreparedField> cached_field;
+        bool startup_pending=!options.real_time_startup;
+        const auto startup_began=std::chrono::steady_clock::now();
         // Core state has one owner; preparation sees only captured field copies.
         // SDL events and device calls stay on main. The optional preparation
         // stage overlaps their blocking waits, with two fields of lookahead and
         // two recycled output buffers. Every normal-run field is consumed once.
         auto compute=[&,configured=false](ControlField controls) mutable {
             if(!configured){partition.board_thread();configured=true;}
-            CapturedField captured{sr::prepare_field(controls.input),controls.hide_bezel,controls.ordinal};
+            auto field=cached_field ? std::move(*cached_field) : sr::prepare_field(controls.input);
+            cached_field.reset();cache.observe(field);
+            CapturedField captured{std::move(field),controls.hide_bezel,controls.ordinal};
             SR_DIAGNOSTIC(if(!options.metrics.empty())captured.checkpoint=audit.core(controls.ordinal+options.warmup+1,captured.field);)
             return captured;
         };
         auto prepare=[&](CapturedField captured,std::vector<std::uint32_t> recycled) {
             SR_DIAGNOSTIC(const auto began=std::chrono::steady_clock::now();)
             Picture result{captured.field.request,std::move(recycled),{},captured.ordinal};
+            result.accelerating=startup.skip_output(captured.field.startup_ready);
+            result.preview=result.accelerating && startup.sample_video(std::chrono::steady_clock::now());
             SR_DIAGNOSTIC(result.core_ms=captured.field.core_ms;)
             SR_DIAGNOSTIC(result.checkpoint=std::move(captured.checkpoint);)
+            if(result.accelerating && !result.preview SR_DIAGNOSTIC(&& options.metrics.empty()))return result;
             const auto& request=result.request;
             if(request.redraw) {
                 if(renderer.needs_background(request))renderer.background(media.frame(request.frame),request);
@@ -129,7 +150,7 @@ int main(int argc,char** argv) {
                     diagnostic_compositor.compose(*result.layers,640,480,result.pixels);
                 })
                 const auto& effects=captured.field.effects;
-                result.pcm=media.audio(request.frame,request.step,false,effects,
+                if(!result.accelerating SR_DIAGNOSTIC(|| !options.metrics.empty()))result.pcm=media.audio(request.frame,request.step,false,effects,
                     {true,request.transport_enabled,request.seek,unsigned(effects.size())});
             }
             SR_DIAGNOSTIC(result.preparation_ms=milliseconds(began,std::chrono::steady_clock::now());)
@@ -161,6 +182,7 @@ int main(int argc,char** argv) {
             return ControlField{input,hide_bezel,field};
         };
         auto first_input=sample_input(0);
+        cached_field=cache.restore();
         bool pending=!interrupted && !controls.quit_requested();
         bool following=false;
         if(pending) {
@@ -207,15 +229,24 @@ int main(int argc,char** argv) {
             }();
             if(picture.ordinal!=fields)throw std::runtime_error("Presentation field order changed");
             const auto& request=picture.request;
+            const bool accelerating=picture.accelerating;
+            if(startup_pending && !accelerating) {
+                if(video && options.vsync)video->set_vsync(true);
+                startup_pending=false;
+                std::cout<<"Startup: normal pacing at output field="<<fields+1
+                         <<" accelerated_seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-startup_began).count()
+                         <<" vsync="<<(options.vsync ? "on" : "off")<<std::endl;
+            }
             SR_DIAGNOSTIC(const auto prepared_done=std::chrono::steady_clock::now();)
             // Establish the same prepared-output release epoch as Windows.
             // Device completion never becomes the following field's origin.
-            const auto completion=pacer.schedule(std::chrono::steady_clock::now());
-            waiter.until(completion.due);
+            const auto completion=accelerating ? sr::FieldPacer::Schedule{std::chrono::steady_clock::now(),false,false}
+                                              : pacer.schedule(std::chrono::steady_clock::now());
+            if(!accelerating)waiter.until(completion.due);
             SR_DIAGNOSTIC(const auto released=std::chrono::steady_clock::now();)
-            if(request.redraw && audio)audio->submit(picture.pcm);
+            if(!accelerating && request.redraw && audio)audio->submit(picture.pcm);
             SR_DIAGNOSTIC(const auto audio_done=std::chrono::steady_clock::now();)
-            if(request.redraw && video)video->present_layers_at(*picture.layers,completion.due,fields);
+            if((!accelerating || picture.preview) && request.redraw && video)video->present_layers_at(*picture.layers,completion.due,fields);
             const auto ready=std::chrono::steady_clock::now();
 #if SR_DIAGNOSTICS
             if(!options.metrics.empty())timings.push_back({picture.core_ms,milliseconds(began,acquired),picture.preparation_ms,

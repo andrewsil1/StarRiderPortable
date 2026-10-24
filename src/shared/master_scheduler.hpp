@@ -1,4 +1,5 @@
 #pragma once
+#include "state_archive.hpp"
 #include "vgg_clock.hpp"
 #include "vgg_sync_inputs.hpp"
 #include <algorithm>
@@ -63,6 +64,12 @@ class MasterScheduler {
         return before && !clock->state().e();
     }
 public:
+    void identity(StateArchive& a) {a(schedule,edge_distance,loop_begin);}
+    void checkpoint(StateArchive& a) {
+        if(schedule.empty())throw std::runtime_error("Checkpoint requires compiled production clock");
+        a(time,edges,schedule_cursor,sample);
+        if(schedule_cursor>=schedule.size())throw std::runtime_error("Clock checkpoint cursor");
+    }
     static constexpr unsigned ticks_per_us=24, ticks_per_sound_cycle=12;
     struct Step { unsigned ticks; bool cpu_edge; };
     void reset() { *this=MasterScheduler{}; }

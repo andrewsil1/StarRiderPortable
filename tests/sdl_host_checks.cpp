@@ -63,6 +63,7 @@ int main(int argc,char** argv) {
         {
             std::unique_ptr<Video> video;
             if(!input_only)video=std::make_unique<Video>(options);
+            if(video) {video->set_vsync(false);video->set_vsync(true);video->set_vsync(options.vsync);}
             options.bindings.emplace_back("volume-up","button:wheel:8");
             options.bindings.emplace_back("volume-down","button:wheel:9");
             Controls controls(video ? video->window() : nullptr,options);

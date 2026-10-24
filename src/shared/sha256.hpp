@@ -5,11 +5,12 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <sstream>
+#include <span>
 
 namespace sr {
 // SHA-256 for content binding of prepared disc assets, independent of host APIs.
-inline std::array<std::uint8_t, 32> sha256_file(const std::filesystem::path& file,
-                                             std::uint64_t skip = 0) {
+inline std::array<std::uint8_t, 32> sha256_stream(std::istream& input) {
     constexpr std::array<std::uint32_t, 64> k{
         0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
         0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
@@ -40,9 +41,6 @@ inline std::array<std::uint8_t, 32> sha256_file(const std::filesystem::path& fil
         }
         h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=v;
     };
-    std::ifstream input(file,std::ios::binary);
-    if (!input) throw std::runtime_error("Cannot hash "+file.string());
-    input.seekg(std::streamoff(skip));
     std::array<char,65536> buffer{};
     std::array<std::uint8_t,64> block{};
     std::uint64_t bytes=0;
@@ -54,7 +52,7 @@ inline std::array<std::uint8_t, 32> sha256_file(const std::filesystem::path& fil
             if (used==64) { compress(block); used=0; }
         }
     }
-    if (!input.eof()) throw std::runtime_error("Cannot finish hashing "+file.string());
+    if (!input.eof()) throw std::runtime_error("Cannot finish hashing stream");
     block[used++]=0x80;
     if (used>56) { while(used<64) block[used++]=0; compress(block); used=0; }
     while(used<56) block[used++]=0;
@@ -63,5 +61,14 @@ inline std::array<std::uint8_t, 32> sha256_file(const std::filesystem::path& fil
     std::array<std::uint8_t,32> result{};
     for (unsigned i=0;i<32;++i) result[i]=std::uint8_t(h[i/4]>>(24-(i%4)*8));
     return result;
+}
+inline std::array<std::uint8_t,32> sha256_file(const std::filesystem::path& file,std::uint64_t skip=0) {
+    std::ifstream input(file,std::ios::binary);
+    if(!input)throw std::runtime_error("Cannot hash "+file.string());
+    input.seekg(std::streamoff(skip));return sha256_stream(input);
+}
+inline std::array<std::uint8_t,32> sha256_bytes(std::span<const unsigned char> bytes) {
+    std::istringstream input(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+    return sha256_stream(input);
 }
 } // namespace sr

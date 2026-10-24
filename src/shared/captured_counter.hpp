@@ -1,4 +1,5 @@
 #pragma once
+#include "state_archive.hpp"
 #include "counter_capture_data.hpp"
 #include "vertical_counter.hpp"
 #include <algorithm>
@@ -30,6 +31,7 @@ private:
         } else vertical.drive(e.high,vertical.reset_active());
     }
 public:
+    void checkpoint(StateArchive& a) {a(vertical,previous,field,cursor);if(cursor>events.size())throw std::runtime_error("Counter checkpoint cursor");}
     static constexpr std::uint64_t h(unsigned n) { return std::uint64_t(n)*frame_period/525; }
     void begin(unsigned field_bit=0, unsigned variant=center, unsigned initial_count=255) {
         if(variant>=variants) throw std::invalid_argument("Unknown capture-counter bound");

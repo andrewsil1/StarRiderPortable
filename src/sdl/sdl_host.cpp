@@ -164,10 +164,13 @@ Video::Video(const Options& options) {
         if(std::string(info.name)=="opengl" || std::string(info.name)=="opengles2")gpu_=std::make_unique<GpuCoverage>(std::string(info.name)=="opengl");
         std::cout<<"Video: driver="<<SDL_GetCurrentVideoDriver()<<" renderer="<<info.name
                  <<" display="<<options.display<<" fullscreen="<<options.fullscreen
-                 <<" vsync="<<((info.flags&SDL_RENDERER_PRESENTVSYNC) ? "on" : "off")<<'\n';
+                 <<" vsync_requested="<<(options.vsync ? "on" : "off")<<'\n';
     }catch(...) {gpu_.reset();if(texture_)SDL_DestroyTexture(texture_);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);throw;}
 }
 Video::~Video() {gpu_.reset();SDL_DestroyTexture(texture_);SDL_DestroyRenderer(renderer_);SDL_DestroyWindow(window_);}
+void Video::set_vsync(bool enabled) {
+    check(SDL_RenderSetVSync(renderer_,enabled ? 1 : 0),"Change renderer VSync");
+}
 void Video::present_at(const std::vector<std::uint32_t>& pixels,host::Deadline deadline,std::uint64_t) {
     // SDL presents on its owner; D3D can instead wait on its presentation worker.
     // Both release an image no earlier than the same host-scheduled target.

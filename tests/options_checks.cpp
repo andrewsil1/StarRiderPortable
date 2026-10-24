@@ -25,6 +25,24 @@ int main(int argc,char** argv) {
         auto defaults=parse_options({"--config",argv[1],"--test-inputs"});
         require(defaults.width==640 && defaults.height==480,"Default 4:3 window size");
         require(!defaults.prepare_ahead && defaults.worker_affinity,"Linux pipeline defaults");
+        require(!defaults.real_time_startup,"Fast startup is the default");
+        require(defaults.startup_cache,"Startup cache is the default");
+        require(!parse_options({"--no-config","--test-inputs","--startup-cache=off"}).startup_cache,"Disable startup cache");
+        require(parse_options({"--no-config","--test-inputs","--real-time-startup"}).real_time_startup,"Real-time startup CLI");
+        require(sr::windows_host::parse_options({"--no-config","--test-inputs","--real-time-startup","--frames","3"}).runtime.real_time_startup,"Windows real-time startup flag preserves following option");
+        {
+            TemporaryConfig startup_config;
+            startup_config.write("real-time-startup = on\nstartup-cache = off\n");
+            for(bool windows:{false,true}) {
+                const auto parse=[&](std::vector<std::string> args) {
+                    return windows ? sr::windows_host::parse_options(args).runtime : parse_options(args);
+                };
+                require(parse({"--config",startup_config.path.string(),"--test-inputs"}).real_time_startup,"Startup config on");
+                require(!parse({"--config",startup_config.path.string(),"--test-inputs"}).startup_cache,"Startup cache config off");
+                require(parse({"--config",startup_config.path.string(),"--test-inputs","--startup-cache=on"}).startup_cache,"Startup cache CLI override");
+                require(!parse({"--config",startup_config.path.string(),"--test-inputs","--real-time-startup=off"}).real_time_startup,"Startup CLI overrides config");
+            }
+        }
         auto serial=parse_options({"--no-config","--test-inputs","--prepare-ahead=off","--worker-affinity=off"});
         require(!serial.prepare_ahead && !serial.worker_affinity,"Linux pipeline CLI disable");
         {

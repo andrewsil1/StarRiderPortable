@@ -1,4 +1,5 @@
 #pragma once
+#include "state_archive.hpp"
 #include <functional>
 #include <memory>
 namespace sr {
@@ -14,6 +15,7 @@ public:
     ~Pia6821();
     Pia6821(const Pia6821 &)=delete;
     Pia6821 &operator=(const Pia6821 &)=delete;
+    void checkpoint(StateArchive& archive);
     void reset();
     unsigned read(int reg);
     unsigned peek(int reg) const;
@@ -42,6 +44,7 @@ public:
     ~Fifo2812();
     Fifo2812(const Fifo2812 &)=delete;
     Fifo2812 &operator=(const Fifo2812 &)=delete;
+    void checkpoint(StateArchive& archive);
     void reset();
     unsigned count() const;
     unsigned output() const;

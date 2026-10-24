@@ -1,4 +1,5 @@
 #pragma once
+#include "state_archive.hpp"
 #include "build_config.hpp"
 #include <cstdint>
 #include <algorithm>
@@ -30,6 +31,10 @@ class RasterClock {
         return std::min(unsigned((period-position+2499)/2500),capture.ticks_until_event(position,resets));
     }
 public:
+    void checkpoint(StateArchive& a) {
+        a(position,resets,captured,capture_service);capture.checkpoint(a);
+        SR_DIAGNOSTIC(a(diagnostic_offset,counts_twice,observed);)
+    }
     static constexpr std::uint64_t period = 1000000ull * 1001;
     struct Events { bool field_reset, end_screen_changed; };
     void reset() { position = resets = 0; captured=false; capture_service=0; SR_DIAGNOSTIC(diagnostic_offset=0; counts_twice=525; observed=false;) }

@@ -45,6 +45,7 @@ class SoundBoard {
     }
 #endif
 
+    void checkpoint(StateArchive& archive);
     void run(std::uint64_t cycles);
     // Immediate device access for probes/setup. CPU callbacks additionally defer
     // busy FIFO strobes without advancing beyond the caller's run horizon.

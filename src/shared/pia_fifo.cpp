@@ -32,6 +32,7 @@ struct Pia6821::Impl:pia6821_device {
 };
 Pia6821::Pia6821() { static const machine_config config; impl=std::make_unique<Impl>(config,*this); }
 Pia6821::~Pia6821()=default;
+void Pia6821::checkpoint(StateArchive& a) {impl->checkpoint(a);a(irq_level,impl->pullups,impl->ddra,impl->cb2_pullup,impl->input_b_explicit);}
 void Pia6821::reset() { impl->reset_device(); }
 unsigned Pia6821::read(int r) { return impl->read(r&3); }
 unsigned Pia6821::peek(int r) const {
@@ -73,6 +74,7 @@ struct Fifo2812::Impl:fifo2812_device {
 };
 Fifo2812::Fifo2812() { static const machine_config config; impl=std::make_unique<Impl>(config); }
 Fifo2812::~Fifo2812()=default;
+void Fifo2812::checkpoint(StateArchive& a) {impl->checkpoint(a);a(impl->occupancy,impl->mr,impl->pl,impl->pd,impl->half);}
 void Fifo2812::reset() { reset_pin(false); reset_pin(true); }
 unsigned Fifo2812::count() const { return impl->occupancy; }
 unsigned Fifo2812::output() const { return impl->q_r(); }

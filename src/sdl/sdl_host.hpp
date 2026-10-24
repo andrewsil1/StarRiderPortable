@@ -38,6 +38,7 @@ class Video final : public host::VideoOutput {
     Video& operator=(const Video&)=delete;
     SDL_Window* window() const {return window_;}
     std::pair<unsigned,unsigned> output_size() const;
+    void set_vsync(bool enabled);
     void present_at(const std::vector<std::uint32_t>& pixels,host::Deadline deadline,std::uint64_t field) override;
     void present_layers_at(const DisplayLayers& layers,host::Deadline deadline,std::uint64_t field) override;
     void check_error() const override {}

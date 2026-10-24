@@ -14,6 +14,7 @@ struct Options {
     std::string fullscreen="off", scale="nearest";
     bool vsync=true, integer_scale=false, no_audio=false, no_save=false, no_bezel=false;
     bool prepare_ahead=false, worker_affinity=true;
+    bool real_time_startup=false, startup_cache=true;
     bool grab_mouse=false, background_input=false, help=false, list_drivers=false;
     bool list_devices=false, test_inputs=false, nvram_explicit=false;
     unsigned audio_samples=512, audio_queue_ms=64, frames=0;

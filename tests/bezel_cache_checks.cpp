@@ -1,6 +1,7 @@
 #include "display_layers.hpp"
 #include <chrono>
 #include <iostream>
+#include <cmath>
 
 void require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
 int main() {try {
@@ -15,13 +16,25 @@ int main() {try {
         require(cache.prepare(artwork,1440,1080,w,h),"HD artwork rejected");
         require(cache.revision()==++revision,"Resize must rebuild exactly once");
         display.compose(layers,w,h,output);
-        // Independent per-pixel oracle, including keyed pixels with non-FF alpha.
+        // Independent continuous-coordinate area oracle, including keyed pixels
+        // with non-FF alpha. Compare final composition, not only cache contents.
         for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x) {
-            const auto sy=(std::uint64_t(y)*1080+540)/h;
-            const auto sx=(std::uint64_t(x)*1440+720)/w;
-            const auto color=(*artwork)[sy*1440+sx];
-            const auto expected=(color&0xffffffu)==0xff00ffu?0xff123456u:color;
-            require(output[std::size_t(y)*w+x]==expected,"HD scaled pixel or opening differs");
+            const double l=double(x)*1440/w,r=double(x+1)*1440/w;
+            const double t=double(y)*1080/h,b=double(y+1)*1080/h;
+            double sum[4]={};
+            for(unsigned sy=unsigned(t);sy<std::ceil(b);++sy)for(unsigned sx=unsigned(l);sx<std::ceil(r);++sx) {
+                const auto c=(*artwork)[sy*1440+sx];
+                if((c&0xffffffu)==0xff00ffu)continue;
+                const double weight=(std::min(r,double(sx+1))-std::max(l,double(sx)))*(std::min(b,double(sy+1))-std::max(t,double(sy)))/((r-l)*(b-t));
+                for(unsigned k=0;k<3;++k)sum[k]+=((c>>(k*8))&255)*weight;
+                sum[3]+=255*weight;
+            }
+            const unsigned alpha=unsigned(sum[3]+0.500001);
+            auto actual=output[std::size_t(y)*w+x];
+            for(unsigned k=0;k<3;++k) {
+                const unsigned expected=std::min(255u,unsigned(sum[k]+0.500001)+(((0xff123456u>>(k*8))&255)*(255-alpha)+127)/255);
+                require(std::abs(int((actual>>(k*8))&255)-int(expected))<=1,"HD area pixel or opening differs");
+            }
         }
         for(unsigned i=0;i<120;++i) {
             cache.prepare(artwork,1440,1080,w,h);

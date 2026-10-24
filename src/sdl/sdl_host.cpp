@@ -534,7 +534,6 @@ BezelArtwork load_bezel_artwork(const std::filesystem::path& file) {
 void Waiter::until(host::Deadline deadline) {std::this_thread::sleep_until(deadline);}
 std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file) {
     const auto artwork=load_bezel_artwork(file);
-    BezelCache cache;cache.prepare(artwork.pixels,artwork.width,artwork.height,640,480);
-    return cache.pixels();
+    return diagnostic_bezel(artwork);
 }
 } // namespace sr::linux_host

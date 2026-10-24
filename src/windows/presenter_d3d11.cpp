@@ -58,7 +58,7 @@ float4 layered(Vertex v) : SV_TARGET {
     float4 color=float4(ink.rgb+background.rgb*(1-ink.a),1);
     // Bezel is already resampled to this viewport, once per size change.
     float4 frame=bezel.Load(int3(uint2(position),0));
-    return options.x>0.5 || all(frame.rgb==float3(1,0,1)) ? color : frame;
+    return options.x>0.5 ? color : float4(frame.rgb+color.rgb*(1-frame.a),1);
 }
 )";
 struct WindowHandle {

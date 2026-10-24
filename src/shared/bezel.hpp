@@ -24,6 +24,14 @@ inline std::filesystem::path preferred_bezel_path(const std::filesystem::path& d
     return std::filesystem::exists(hd)?hd:directory/"frontal.bmp";
 }
 
+// Retain point-keyed pixels for the older 640x480 diagnostic compositor.
+inline std::vector<std::uint32_t> diagnostic_bezel(const BezelArtwork& art) {
+    std::vector<std::uint32_t> result(640*480);
+    for(unsigned y=0;y<480;++y)for(unsigned x=0;x<640;++x)
+        result[y*640+x]=(*art.pixels)[std::size_t((2*y+1)*art.height/960)*art.width+(2*x+1)*art.width/1280];
+    return result;
+}
+
 class BezelCache {
     std::shared_ptr<const std::vector<std::uint32_t>> source;
     unsigned source_width=0,source_height=0,width_=0,height_=0;
@@ -43,13 +51,29 @@ public:
         std::vector<std::uint32_t> pixels(std::size_t(width)*height);
         std::vector<Run> runs;
         std::size_t start=0;bool in_run=false;
+        // Integrate source texel area once per viewport. Keyed pixels contribute
+        // zero coverage and zero RGB, preventing magenta fringes. Cached colors
+        // are premultiplied by coverage for the CPU and both GPU adapters.
+        const double area=double(source_w)*source_h;
         for(unsigned y=0;y<height;++y) {
-            const auto sy=std::uint64_t(2*y+1)*source_h/(2*height);
+            const std::uint64_t top=std::uint64_t(y)*source_h,bottom=std::uint64_t(y+1)*source_h;
             for(unsigned x=0;x<width;++x) {
-                const auto sx=std::uint64_t(2*x+1)*source_w/(2*width);
-                const auto i=std::size_t(y)*width+x;
-                const auto color=(*image)[sy*source_w+sx];pixels[i]=color;
-                const bool solid=(color&0xffffffu)!=0xff00ffu;
+                const std::uint64_t left=std::uint64_t(x)*source_w,right=std::uint64_t(x+1)*source_w;
+                double sum[4]={};
+                for(unsigned sy=unsigned(top/height);sy<(bottom+height-1)/height;++sy)
+                    for(unsigned sx=unsigned(left/width);sx<(right+width-1)/width;++sx) {
+                        const auto c=(*image)[std::size_t(sy)*source_w+sx];
+                        if((c&0xffffffu)==0xff00ffu)continue;
+                        const auto wy=std::min(bottom,std::uint64_t(sy+1)*height)-std::max(top,std::uint64_t(sy)*height);
+                        const auto wx=std::min(right,std::uint64_t(sx+1)*width)-std::max(left,std::uint64_t(sx)*width);
+                        const double weight=double(wx)*wy;
+                        for(unsigned channel=0;channel<3;++channel)sum[channel]+=((c>>(channel*8))&255)*weight;
+                        sum[3]+=255*weight;
+                    }
+                std::uint32_t color=0;
+                for(unsigned channel=0;channel<4;++channel)color|=std::uint32_t(sum[channel]/area+0.5)<<(channel*8);
+                const auto i=std::size_t(y)*width+x;pixels[i]=color;
+                const bool solid=(color>>24)!=0;
                 if(solid && !in_run){start=i;in_run=true;}
                 if(!solid && in_run){runs.push_back({start,i-start});in_run=false;}
             }
@@ -61,7 +85,13 @@ public:
     }
     void composite(std::vector<std::uint32_t>& output) const {
         if(output.size()!=pixels_.size())throw std::runtime_error("Cached bezel destination size changed");
-        for(const auto run:opaque)std::copy_n(pixels_.data()+run.offset,run.count,output.data()+run.offset);
+        for(const auto run:opaque)for(auto i=run.offset;i<run.offset+run.count;++i) {
+            const auto frame=pixels_[i],alpha=frame>>24;
+            if(alpha==255){output[i]=frame;continue;}
+            std::uint32_t result=0xff000000u;
+            for(unsigned shift:{0u,8u,16u})result|=std::min(255u,((frame>>shift)&255)+(((output[i]>>shift)&255)*(255-alpha)+127)/255)<<shift;
+            output[i]=result;
+        }
     }
     const std::vector<std::uint32_t>& pixels() const {return pixels_;}
     unsigned width() const {return width_;}

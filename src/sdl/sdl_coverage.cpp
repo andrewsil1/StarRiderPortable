@@ -97,17 +97,14 @@ uniform int hide_bezel;
 void main() {
     vec2 position=vec2(gl_FragCoord.x-geometry.z,geometry.y-(gl_FragCoord.y-geometry.w));
     vec2 source=(floor(position*vec2(640.0,480.0)/geometry.xy)+0.5)/vec2(640.0,480.0);
-    if(hide_bezel==0) {
-        vec4 frame=texture2D(bezel_image,position/geometry.xy);
-        if(!all(equal(frame.rgb,vec3(1.0,0.0,1.0)))) {gl_FragColor=frame;return;}
-    }
+    vec4 frame=hide_bezel==0?texture2D(bezel_image,position/geometry.xy):vec4(0.0);
+    if(frame.a==1.0) {gl_FragColor=frame;return;}
     vec2 p=position*coverage_scale.xy;
     vec2 f=fract(p);
     vec2 uv=(floor(p)+min(f*coverage_scale.zw,0.5)+max((f-1.0)*coverage_scale.zw+0.5,0.0))/vec2(320.0,260.0);
     vec4 ink=texture2D(overlay_image,uv);
-    if(ink.a==1.0) {gl_FragColor=ink;return;}
     vec4 background=texture2D(background_image,source);
-    gl_FragColor=vec4(ink.rgb+background.rgb*(1.0-ink.a),1.0);
+    gl_FragColor=vec4(frame.rgb+(ink.rgb+background.rgb*(1.0-ink.a))*(1.0-frame.a),1.0);
 }
 )");} catch(...){DeleteShader(vs);throw;}
         program=CreateProgram();AttachShader(program,vs);AttachShader(program,fs);BindAttribLocation(program,0,"position");LinkProgram(program);

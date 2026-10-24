@@ -155,12 +155,18 @@ int main(int argc,char** argv) {
             input=combined.sample();require(input.steering_position==48 && input.throttle_position==15 && !input.down,"Forward throttle must follow steering alias's Y axis");
             SDL_JoystickSetVirtualAxis(joystick,1,0);input=combined.sample();
             require(input.steering_position==48 && input.throttle_position==0 && !input.down,"Combined neutral and independent steering");
-            SDL_JoystickSetVirtualAxis(joystick,1,8000);input=combined.sample();require(!input.down && input.throttle_position==0,"Brake threshold tolerance");
+            SDL_JoystickSetVirtualAxis(joystick,1,8000);input=combined.sample();require(input.brake_position==0 && !input.down && input.throttle_position==0,"Brake threshold tolerance");
+            for(const auto [raw,stage]:{std::pair{12000,1},std::pair{22000,2},std::pair{29491,3}}) {
+                SDL_JoystickSetVirtualAxis(joystick,1,raw);input=combined.sample();
+                require(input.brake_position==stage && !input.down,"SDL preserves analog brake stages");
+            }
+            SDL_JoystickSetVirtualAxis(joystick,1,-29492);input=combined.sample();
+            require(input.throttle_position==15 && input.brake_position==0,"SDL tolerant forward endpoint");
             SDL_JoystickSetVirtualAxis(joystick,1,32767);
-            for(int repeat=0;repeat<20;++repeat) {input=combined.sample();require(input.throttle_position==0 && input.down,"Held backward stick must only brake");}
+            for(int repeat=0;repeat<20;++repeat) {input=combined.sample();require(input.throttle_position==0 && input.brake_position==3 && !input.down,"Held backward stick must only brake");}
             if(video) {
                 focus(video->window(),SDL_WINDOWEVENT_FOCUS_LOST);combined.pump();input=combined.sample();
-                require(input.throttle_position==0 && !input.down,"Focus loss must release combined throttle and brake");
+                require(input.throttle_position==0 && input.brake_position==0 && !input.down,"Focus loss must release combined throttle and brake");
             }
             auto disabled_options=combined_options;disabled_options.drive_axis="none";
             Controls disabled(nullptr,disabled_options);input=disabled.sample();
@@ -171,7 +177,7 @@ int main(int argc,char** argv) {
             require(input.throttle_position==15 && !input.down,"Reversed vertical axis calibration");
             SDL_JoystickDetachVirtual(index);controls.pump();input=controls.sample();
             require(input.steering_position==32 && input.throttle_position==0,"Disconnected absolute device must release");
-            input=reversed.sample();require(input.throttle_position==0 && !input.down,"Disconnect must release combined controls");
+            input=reversed.sample();require(input.throttle_position==0 && input.brake_position==0 && !input.down,"Disconnect must release combined controls");
         }
         SDL_JoystickClose(joystick);
         audio_check(options);

@@ -435,7 +435,7 @@ Input Controls::sample() {
     const auto drive=p->raw_axis(p->drive);p->drive.seen|=drive.has_value();
     if(p->drive.seen) {
         if(!state[2])result.throttle_position=enabled && drive ? p->options.drive.throttle(*drive) : 0;
-        result.down|=enabled && drive && p->options.drive.brake(*drive);
+        result.brake_position=enabled && drive ? p->options.drive.brake_position(*drive) : 0;
     }
     return result;
 }

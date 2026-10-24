@@ -42,6 +42,12 @@ int main() {
         auto& panel=snapshot.joysticks["panel"];panel.attached=true;panel.axis_count=2;
         panel.axes[0]=32767;panel.axes[1]=-32768;
         auto input=controls.sample(snapshot);require(input.steering_position==63 && input.throttle_position==15,"Absolute WinMM calibration");
+        for(const auto [raw,stage]:{std::pair{0,0},std::pair{12000,1},std::pair{22000,2},std::pair{29491,3}}) {
+            panel.axes[1]=raw;input=controls.sample(snapshot);
+            require(input.brake_position==stage && !input.down && input.throttle_position==0,"WinMM preserves independent analog brake stages");
+        }
+        panel.axes[1]=-29492;input=controls.sample(snapshot);
+        require(input.throttle_position==15 && input.brake_position==0,"WinMM tolerant forward endpoint");
         panel.buttons[2]=true;input=controls.sample(snapshot);require(input.left && input.steering_position==-1,"Button drives digital steering ramp");
         snapshot.keys[VK_LSHIFT]=true;input=controls.sample(snapshot);require(!input.left && input.test,"Shifted chord with ordinary suppression");
         panel.hat=8;panel.buttons[3]=true;input=controls.sample(snapshot);
@@ -50,9 +56,9 @@ int main() {
         snapshot.keys[VK_F1]=true;controls.sample(snapshot);require(controls.take_bezel_toggle() && !controls.take_bezel_toggle(),"Bezel toggle edge");
         controls.sample(snapshot);require(!controls.take_bezel_toggle(),"Held bezel does not repeat");
         snapshot.focused=false;input=controls.sample(snapshot);
-        require(!input.up && !input.left && !input.turbo && !input.test && input.steering_position==32 && input.throttle_position==0,"Focus loss neutralizes all controls");
+        require(!input.up && !input.left && !input.turbo && !input.test && input.steering_position==32 && input.throttle_position==0 && input.brake_position==0,"Focus loss neutralizes all controls");
         snapshot.focused=true;panel.attached=false;snapshot.keys.fill(false);input=controls.sample(snapshot);
-        require(input.steering_position==32 && input.throttle_position==0 && !input.down,"Disconnect neutralizes axes");
+        require(input.steering_position==32 && input.throttle_position==0 && !input.down && input.brake_position==0,"Disconnect neutralizes axes");
         snapshot.keys[VK_LSHIFT]=true;snapshot.keys[VK_ESCAPE]=true;controls.sample(snapshot);require(controls.quit_requested(),"Remapped shifted exit");
         std::cout<<"Windows mapped keyboard/button/hat/chord, axes, focus/disconnect and exit checks passed\n";
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

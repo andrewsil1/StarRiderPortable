@@ -186,7 +186,7 @@ Input Win32Controls::sample(const State& snapshot) {
     if(p->steering_seen && !state[0] && !state[1])result.steering_position=enabled && steering ? p->options.steering.position(*steering) : 32;
     if(p->throttle_seen && !state[2])result.throttle_position=enabled && throttle ? p->options.throttle.position(*throttle) : 0;
     if(p->drive_seen) {if(!state[2])result.throttle_position=enabled && drive ? p->options.drive.throttle(*drive) : 0;
-        result.down|=enabled && drive && p->options.drive.brake(*drive);}
+        result.brake_position=enabled && drive ? p->options.drive.brake_position(*drive) : 0;}
     return result;
 }
 bool Win32Controls::quit_requested() const {return p->quit;}

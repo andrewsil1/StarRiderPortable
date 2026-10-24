@@ -7,6 +7,7 @@
 #include "staged_worker.hpp"
 #include "worker_partition.hpp"
 #include "field_output_audit.hpp"
+#include <algorithm>
 #include <csignal>
 #include <atomic>
 #include <fstream>
@@ -60,7 +61,7 @@ int main(int argc,char** argv) {
             for(unsigned field=0;!interrupted && (!options.frames || field<options.frames);++field) {
                 controls.pump();const auto input=controls.sample();if(controls.quit_requested())break;
                 const std::string report=controls.axis_report()+"steer="+std::to_string(input.steering_position)+
-                    " throttle="+std::to_string(input.throttle_position)+" brake="+std::to_string(input.down)+" buttons="+
+                    " throttle="+std::to_string(input.throttle_position)+" brake="+std::to_string(input.down ? 3 : std::max(0,input.brake_position))+" buttons="+
                     std::to_string(input.turbo)+std::to_string(input.gear)+std::to_string(input.coin)+
                     std::to_string(input.start1)+std::to_string(input.start2)+
                     " Gray="+(input.steering_position<0 ? "-" : std::to_string(sr::cabinet::steering_bits(input.steering_position)))+

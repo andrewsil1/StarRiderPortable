@@ -1,5 +1,5 @@
-#include "../src/captured_counter.hpp"
-#include "../src/peripheral_timing.hpp"
+#include "../src/shared/captured_counter.hpp"
+#include "../src/shared/peripheral_timing.hpp"
 #include <iostream>
 #include <stdexcept>
 void check(bool v,const char *why) {if(!v) throw std::runtime_error(why);}

@@ -1,5 +1,5 @@
-#include "../src/peripheral_timing.hpp"
-#include "../src/sound_devices.hpp"
+#include "../src/shared/peripheral_timing.hpp"
+#include "../src/shared/sound_devices.hpp"
 #include <iostream>
 #include <fstream>
 #include <stdexcept>

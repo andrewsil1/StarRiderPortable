@@ -1,4 +1,4 @@
-#include "../src/observed_counter.hpp"
+#include "../src/shared/observed_counter.hpp"
 #include <iostream>
 #include <stdexcept>
 void require(bool value, const char *message) { if(!value) throw std::runtime_error(message); }

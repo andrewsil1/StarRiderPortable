@@ -97,9 +97,10 @@ int main(int argc,char** argv) {
 #endif
         auto audio=options.no_audio ? std::unique_ptr<sr::host::AudioOutput>{} : make_sdl_audio(options);
         Media media(file,std::unique_ptr<sr::host::AudioOutput>{});
-        const auto bezel=load_bezel(options.assets/"frontal/frontal.bmp");bool hide_bezel=options.no_bezel;
-        const auto display_bezel=std::make_shared<const std::vector<std::uint32_t>>(bezel);
+        const auto bezel=load_bezel_artwork(sr::preferred_bezel_path(options.assets/"frontal"));bool hide_bezel=options.no_bezel;
+        const auto display_bezel=bezel.pixels;
         sr::FieldRenderer renderer;std::vector<std::uint32_t> output;
+        SR_DIAGNOSTIC(sr::DisplayCompositor diagnostic_compositor;)
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
         // Core state has one owner; preparation sees only captured field copies.
         // SDL events and device calls stay on main. The optional preparation
@@ -120,11 +121,10 @@ int main(int argc,char** argv) {
             if(request.redraw) {
                 if(renderer.needs_background(request))renderer.background(media.frame(request.frame),request);
                 if(request.step)media.prefetch_frame(request.frame+request.step);
-                result.layers.emplace(sr::DisplayLayers{std::move(result.pixels),captured.field.overlay,display_bezel,captured.hide_bezel});
+                result.layers.emplace(sr::DisplayLayers{std::move(result.pixels),captured.field.overlay,display_bezel,captured.hide_bezel,bezel.width,bezel.height});
                 result.layers->background=renderer.background_pixels();
                 SR_DIAGNOSTIC(if(!options.metrics.empty()) {
-                    sr::DisplayCompositor compositor;
-                    compositor.compose(*result.layers,640,480,result.pixels);
+                    diagnostic_compositor.compose(*result.layers,640,480,result.pixels);
                 })
                 const auto& effects=captured.field.effects;
                 result.pcm=media.audio(request.frame,request.step,false,effects,

@@ -13,9 +13,11 @@ int main(int argc,char** argv) {try {
     }
     sr::DisplayLayers layers;layers.background.resize(640*480);
     for(unsigned i=0;i<layers.background.size();++i)layers.background[i]=0xff000000u|((i*73)&0xffffffu);
-    auto frame=std::make_shared<std::vector<std::uint32_t>>(640*480,0xffff00ffu);
-    for(unsigned y=0;y<480;++y)for(unsigned x=0;x<640;++x)if(x<9 || y<7)(*frame)[y*640+x]=0xff456789u;
-    layers.bezel=frame;
+    auto frame=std::make_shared<std::vector<std::uint32_t>>(1440*1080,0xffff00ffu);
+    for(unsigned y=0;y<1080;++y)for(unsigned x=0;x<1440;++x)
+        if(x<19 || y<13 || x>=1417 || y>=1035 || (y>740 && x%71==0))
+            (*frame)[y*1440+x]=0xff000000u|((x*83+y*137)&0x00fffffeu);
+    layers.bezel=frame;layers.bezel_width=1440;layers.bezel_height=1080;
     std::array<std::uint8_t,40960> bytes{};std::array<std::uint32_t,16> palette{};
     sr::DisplayCompositor reference;
     for(unsigned test=0;test<4;++test) {
@@ -27,7 +29,7 @@ int main(int argc,char** argv) {try {
             scan.advance(y,bytes.data(),palette.data(),test==3 && y%5==0);
         }
         layers.overlay=scan.snapshot();layers.hide_bezel=test==3;
-        for(auto size:{video.output_size(),std::pair{640u,480u},std::pair{800u,600u},std::pair{853u,641u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1920u,1080u}}) {
+        for(auto size:{video.output_size(),std::pair{640u,480u},std::pair{800u,600u},std::pair{853u,641u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1440u,1080u},std::pair{1920u,1080u}}) {
         const auto [w,h]=size;
         const auto actual=size==video.output_size()?video.readback_layers(layers):video.readback_layers_at(layers,w,h);
         if(actual.size()!=std::size_t(w)*h)throw std::runtime_error("Output resized during GPU test");
@@ -47,11 +49,18 @@ int main(int argc,char** argv) {try {
         }
         std::cout<<"case="<<test<<" output="<<w<<'x'<<h<<" max_channel_error="<<maximum<<" out_of_tolerance="<<bad<<std::endl;
         if(bad)throw std::runtime_error("GPU coverage differs from CPU area reference");
+        const auto revision=video.bezel_revision();
+        for(unsigned repeat=0;repeat<3;++repeat) {
+            if(size==video.output_size())video.readback_layers(layers);
+            else video.readback_layers_at(layers,w,h);
+        }
+        if(video.bezel_revision()!=revision)throw std::runtime_error("Unchanged SDL viewport rescaled bezel");
         }
     }
     // A/B includes actual driver submission and compositor waits. Same native
     // textures and full-screen dimensions; no game state or NVRAM is touched.
     std::vector<std::uint32_t> legacy;
+    layers.hide_bezel=false;
     layers.overlay.composite(legacy,layers.background);
     std::ofstream results("/tmp/starrider-coverage-ab.csv");results<<"method,frame,present_ms\n";
     for(unsigned block=0;block<4;++block) {

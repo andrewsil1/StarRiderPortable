@@ -56,7 +56,8 @@ float4 layered(Vertex v) : SV_TARGET {
     float2 uv=(floor(p)+min(f/d,0.5)+max((f-1)/d+0.5,0))/float2(320,260);
     float4 ink=overlay.Sample(coverage,uv);
     float4 color=float4(ink.rgb+background.rgb*(1-ink.a),1);
-    float4 frame=bezel.Load(int3(source,0));
+    // Bezel is already resampled to this viewport, once per size change.
+    float4 frame=bezel.Load(int3(uint2(position),0));
     return options.x>0.5 || all(frame.rgb==float3(1,0,1)) ? color : frame;
 }
 )";
@@ -101,7 +102,8 @@ struct Renderer {
     ComPtr<ID3D11ShaderResourceView> overlay_source,bezel_source;
     ComPtr<ID3D11SamplerState> coverage_sampler;
     ComPtr<ID3D11Buffer> display_constants;
-    std::shared_ptr<const std::vector<std::uint32_t>> uploaded_bezel;
+    sr::BezelCache bezel_cache;
+    std::uint64_t uploaded_bezel_revision=0;
     std::vector<std::uint32_t> overlay_pixels;
     WindowHandle latency;
     unsigned width = 0, height = 0;
@@ -152,10 +154,23 @@ struct Renderer {
             check(context->Map(overlay_upload.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&native));
             for(unsigned y=0;y<260;++y)memcpy(static_cast<unsigned char*>(native.pData)+y*native.RowPitch,overlay_pixels.data()+y*320,320*4);
             context->Unmap(overlay_upload.Get(),0);
-            const bool have_bezel=layers->bezel && layers->bezel->size()==sr::output_pixels;
-            if(have_bezel && uploaded_bezel!=layers->bezel) {
-                context->UpdateSubresource(bezel_upload.Get(),0,nullptr,layers->bezel->data(),640*4,0);
-                uploaded_bezel=layers->bezel;
+            const bool have_bezel=!layers->hide_bezel && bezel_cache.prepare(layers->bezel,
+                layers->bezel_width,layers->bezel_height,area.width,area.height);
+            if(have_bezel && uploaded_bezel_revision!=bezel_cache.revision()) {
+                // Resource ownership stays on this graphics thread. Unbind the
+                // old SRV before replacing it; queued fields retain only source artwork.
+                D3D11_TEXTURE2D_DESC desc{};bezel_upload->GetDesc(&desc);
+                if(desc.Width!=area.width || desc.Height!=area.height) {
+                    ID3D11ShaderResourceView* empty=nullptr;context->PSSetShaderResources(2,1,&empty);
+                    desc.Width=area.width;desc.Height=area.height;
+                    ComPtr<ID3D11Texture2D> replacement;
+                    ComPtr<ID3D11ShaderResourceView> replacement_view;
+                    check(device->CreateTexture2D(&desc,nullptr,&replacement));
+                    check(device->CreateShaderResourceView(replacement.Get(),nullptr,&replacement_view));
+                    bezel_upload=std::move(replacement);bezel_source=std::move(replacement_view);
+                }
+                context->UpdateSubresource(bezel_upload.Get(),0,nullptr,bezel_cache.pixels().data(),area.width*4,0);
+                uploaded_bezel_revision=bezel_cache.revision();
             }
             const float constants[8]={float(area.width),float(area.height),float(area.x),float(area.y),
                                       layers->hide_bezel || !have_bezel?1.f:0.f,0,0,0};
@@ -293,10 +308,14 @@ void Renderer::verify_pixels() {
     std::vector<std::uint32_t> pixels(sr::output_pixels);
     for(unsigned y=0;y<sr::output_height;++y)for(unsigned x=0;x<sr::output_width;++x)
         pixels[y*sr::output_width+x]=0xff000000u|((x&255)<<16)|((y&255)<<8)|((x^y)&255);
+    auto hd_bezel=std::make_shared<std::vector<std::uint32_t>>(1440*1080,0xffff00ffu);
+    for(unsigned y=0;y<1080;++y)for(unsigned x=0;x<1440;++x)
+        if(x<19 || y<13 || x>=1417 || y>=1035 || (y>740 && x%71==0))
+            (*hd_bezel)[y*1440+x]=0xff000000u|((x*83+y*137)&0x00fffffeu);
     // Native output must upload 1:1. Additional target shapes verify that
     // ordinary letterboxing never applies a second aspect correction.
     for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{640u,520u},
-                               std::pair{853u,641u},std::pair{1024u,768u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1920u,1080u}}) {
+                               std::pair{853u,641u},std::pair{1024u,768u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1440u,1080u},std::pair{1920u,1080u}}) {
         const auto [w,h]=dimensions;
         const auto area=sr::display_viewport(w,h);
         auto expected_pixels=pixels;
@@ -311,7 +330,7 @@ void Renderer::verify_pixels() {
                 if(w!=1024)for(unsigned i=0;i<16;++i)palette[i]=0xff000000u|((y*83253+i*57891)&0xffffffu);
                 scan.advance(y,bytes.data(),palette.data(),w!=1024 && y%5==0);
             }
-            layers=std::make_unique<sr::DisplayLayers>(sr::DisplayLayers{pixels,scan.snapshot(),{},true});
+            layers=std::make_unique<sr::DisplayLayers>(sr::DisplayLayers{pixels,scan.snapshot(),hd_bezel,w==853,1440,1080});
             image_width=area.width;image_height=area.height;
             compositor.compose(*layers,image_width,image_height,expected_pixels);
         }
@@ -325,7 +344,14 @@ void Renderer::verify_pixels() {
         check(device->CreateRenderTargetView(target.Get(),nullptr,&view));
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(device->CreateTexture2D(&desc,nullptr,&readback));
-        if(layers)draw(layers->background,w,h,view.Get(),640,480,layers.get());
+        if(layers) {
+            draw(layers->background,w,h,view.Get(),640,480,layers.get());
+            const auto revision=bezel_cache.revision();
+            const auto uploaded=uploaded_bezel_revision;
+            for(unsigned repeat=0;repeat<3;++repeat)draw(layers->background,w,h,view.Get(),640,480,layers.get());
+            if(bezel_cache.revision()!=revision || uploaded_bezel_revision!=uploaded)
+                throw std::runtime_error("Unchanged D3D viewport rebuilt or uploaded bezel");
+        }
         else draw(expected_pixels,w,h,view.Get(),image_width,image_height);
         context->OMSetRenderTargets(0,nullptr,nullptr);
         context->CopyResource(readback.Get(),target.Get());

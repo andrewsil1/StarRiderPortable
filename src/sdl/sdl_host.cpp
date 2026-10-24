@@ -240,7 +240,16 @@ void Video::upload(const std::vector<std::uint32_t>& pixels,unsigned width,unsig
 std::vector<std::uint32_t> Video::readback() const {
     int width=0,height=0;check(SDL_GetRendererOutputSize(renderer_,&width,&height),"Get output size");
     std::vector<std::uint32_t> pixels(std::size_t(width)*height);
-    check(SDL_RenderReadPixels(renderer_,nullptr,SDL_PIXELFORMAT_ARGB8888,pixels.data(),width*4),"Read presentation pixels");
+    // Read the entire drawable, including letterboxing. SDL's software driver
+    // otherwise reads only its logical viewport into the start of this buffer.
+    SDL_Rect viewport;SDL_RenderGetViewport(renderer_,&viewport);
+    float sx=1,sy=1;SDL_RenderGetScale(renderer_,&sx,&sy);
+    check(SDL_RenderSetScale(renderer_,1,1),"Set readback scale");
+    const SDL_Rect full{0,0,width,height};
+    const auto selected=SDL_RenderSetViewport(renderer_,&full);
+    const auto result=selected<0?selected:SDL_RenderReadPixels(renderer_,&full,SDL_PIXELFORMAT_ARGB8888,pixels.data(),width*4);
+    SDL_RenderSetScale(renderer_,sx,sy);SDL_RenderSetViewport(renderer_,&viewport);
+    check(result,"Read presentation pixels");
     return pixels;
 }
 std::pair<unsigned,unsigned> Video::output_size() const {
@@ -509,17 +518,22 @@ class Audio final : public host::AudioOutput {
 };
 }
 std::unique_ptr<host::AudioOutput> make_sdl_audio(const Options& options) {return std::make_unique<Audio>(options);}
-std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file) {
+BezelArtwork load_bezel_artwork(const std::filesystem::path& file) {
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>;
     Surface source(SDL_LoadBMP(file.string().c_str()),SDL_FreeSurface);
     if(!source)throw std::runtime_error(std::string("Load cabinet bezel: ")+SDL_GetError());
-    if(source->w!=640 || (source->h!=480 && source->h!=520))throw std::runtime_error("Cabinet bezel must be 640x480 or legacy 640x520");
+    if(!valid_bezel_size(unsigned(source->w),unsigned(source->h)))throw std::runtime_error("Cabinet bezel must be 4:3, at most 4096 per side, or legacy 640x520");
     Surface converted(SDL_ConvertSurfaceFormat(source.get(),SDL_PIXELFORMAT_ARGB8888,0),SDL_FreeSurface);
     if(!converted)throw std::runtime_error(std::string("Convert bezel: ")+SDL_GetError());
     check(SDL_LockSurface(converted.get()),"Lock bezel pixels");
-    std::vector<std::uint32_t> result(640*source->h);
-    for(int y=0;y<source->h;++y)std::memcpy(result.data()+y*640,static_cast<const Uint8*>(converted->pixels)+y*converted->pitch,640*4);
-    SDL_UnlockSurface(converted.get());return sr::bezel_to_output(std::move(result),unsigned(source->h));
+    std::vector<std::uint32_t> result(std::size_t(source->w)*source->h);
+    for(int y=0;y<source->h;++y)std::memcpy(result.data()+y*source->w,static_cast<const Uint8*>(converted->pixels)+y*converted->pitch,source->w*4);
+    SDL_UnlockSurface(converted.get());return bezel_artwork(std::move(result),unsigned(source->w),unsigned(source->h));
 }
 void Waiter::until(host::Deadline deadline) {std::this_thread::sleep_until(deadline);}
+std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file) {
+    const auto artwork=load_bezel_artwork(file);
+    BezelCache cache;cache.prepare(artwork.pixels,artwork.width,artwork.height,640,480);
+    return cache.pixels();
+}
 } // namespace sr::linux_host

@@ -44,6 +44,7 @@ class Video final : public host::VideoOutput {
     std::vector<std::uint32_t> readback() const;
     std::vector<std::uint32_t> readback_layers(const DisplayLayers& layers);
     std::vector<std::uint32_t> readback_layers_at(const DisplayLayers& layers,unsigned width,unsigned height);
+    std::uint64_t bezel_revision() const {return gpu_?gpu_->bezel_revision():compositor_.bezel_revision();}
 };
 
 class Controls final : public host::Controls {
@@ -60,6 +61,8 @@ class Controls final : public host::Controls {
 };
 
 std::unique_ptr<host::AudioOutput> make_sdl_audio(const Options& options);
+BezelArtwork load_bezel_artwork(const std::filesystem::path& file);
+// Canonical 640x480 pixels retained for existing diagnostic probes.
 std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file);
 
 class Waiter final : public host::Waiter {

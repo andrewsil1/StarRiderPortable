@@ -10,5 +10,6 @@ public:
     explicit GpuCoverage(bool desktop);
     ~GpuCoverage();
     void draw(const DisplayLayers& layers,DisplayViewport area,unsigned output_height);
+    std::uint64_t bezel_revision() const;
 };
 }

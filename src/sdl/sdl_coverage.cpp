@@ -11,7 +11,7 @@ struct GpuCoverage::Impl {
  X(GetIntegerv) X(GetVertexAttribiv) X(GetVertexAttribPointerv) X(IsEnabled) X(UseProgram) \
  X(ActiveTexture) X(BindTexture) X(BindBuffer) X(VertexAttribPointer) X(EnableVertexAttribArray) \
  X(DisableVertexAttribArray) X(Enable) X(Disable) X(BlendFuncSeparate) X(BlendEquationSeparate) \
- X(Viewport) X(GetError) X(CreateShader) X(ShaderSource) X(CompileShader) X(GetShaderiv) \
+ X(Viewport) X(PixelStorei) X(GetError) X(CreateShader) X(ShaderSource) X(CompileShader) X(GetShaderiv) \
  X(GetShaderInfoLog) X(DeleteShader) X(CreateProgram) X(AttachShader) X(BindAttribLocation) \
  X(LinkProgram) X(GetProgramiv) X(GetProgramInfoLog) X(DeleteProgram) X(GetUniformLocation) \
  X(Uniform1i) X(Uniform4f) X(GenTextures) X(DeleteTextures) X(TexParameteri) X(TexImage2D) \
@@ -22,11 +22,13 @@ struct GpuCoverage::Impl {
     GLuint program=0,buffer=0;
     std::array<GLuint,3> textures{};
     std::array<bool,3> allocated{};
+    std::array<unsigned,3> texture_width{},texture_height{};
     GLint geometry=-1,scale=-1,hide=-1;
     bool desktop;
     bool bgra=false;
     std::vector<std::uint32_t> overlay,rgba;
-    std::shared_ptr<const std::vector<std::uint32_t>> bezel;
+    BezelCache bezel_cache;
+    std::uint64_t uploaded_bezel_revision=0;
 
     explicit Impl(bool desktop):desktop(desktop) {
 #define LOAD(name) name=reinterpret_cast<decltype(name)>(SDL_GL_GetProcAddress("gl" #name)); if(!name)throw std::runtime_error("Missing GL coverage function: " #name);
@@ -42,6 +44,7 @@ struct GpuCoverage::Impl {
         GLint attr_buffer,attr_size,attr_type,attr_normalized,attr_stride,attr_enabled;
         void* attr_pointer=nullptr;
         bool blend,scissor;GLint src_rgb,dst_rgb,src_alpha,dst_alpha,eq_rgb,eq_alpha;
+        GLint unpack_alignment=4,unpack_row_length=0,unpack_skip_rows=0,unpack_skip_pixels=0;
         explicit State(Impl& g):g(g) {
             g.GetIntegerv(GL_CURRENT_PROGRAM,&program);g.GetIntegerv(GL_ACTIVE_TEXTURE,&active);
             for(unsigned i=0;i<3;++i){g.ActiveTexture(GL_TEXTURE0+i);g.GetIntegerv(GL_TEXTURE_BINDING_2D,&textures[i]);}
@@ -54,6 +57,11 @@ struct GpuCoverage::Impl {
             g.GetIntegerv(GL_BLEND_SRC_RGB,&src_rgb);g.GetIntegerv(GL_BLEND_DST_RGB,&dst_rgb);
             g.GetIntegerv(GL_BLEND_SRC_ALPHA,&src_alpha);g.GetIntegerv(GL_BLEND_DST_ALPHA,&dst_alpha);
             g.GetIntegerv(GL_BLEND_EQUATION_RGB,&eq_rgb);g.GetIntegerv(GL_BLEND_EQUATION_ALPHA,&eq_alpha);
+            g.GetIntegerv(GL_UNPACK_ALIGNMENT,&unpack_alignment);
+            if(g.desktop) {
+                g.GetIntegerv(GL_UNPACK_ROW_LENGTH,&unpack_row_length);
+                g.GetIntegerv(GL_UNPACK_SKIP_ROWS,&unpack_skip_rows);g.GetIntegerv(GL_UNPACK_SKIP_PIXELS,&unpack_skip_pixels);
+            }
         }
         ~State() {
             g.UseProgram(program);
@@ -64,6 +72,11 @@ struct GpuCoverage::Impl {
             g.BlendFuncSeparate(src_rgb,dst_rgb,src_alpha,dst_alpha);g.BlendEquationSeparate(eq_rgb,eq_alpha);
             if(blend)g.Enable(GL_BLEND);else g.Disable(GL_BLEND);
             if(scissor)g.Enable(GL_SCISSOR_TEST);else g.Disable(GL_SCISSOR_TEST);
+            g.PixelStorei(GL_UNPACK_ALIGNMENT,unpack_alignment);
+            if(g.desktop) {
+                g.PixelStorei(GL_UNPACK_ROW_LENGTH,unpack_row_length);
+                g.PixelStorei(GL_UNPACK_SKIP_ROWS,unpack_skip_rows);g.PixelStorei(GL_UNPACK_SKIP_PIXELS,unpack_skip_pixels);
+            }
         }
     };
     GLuint compile(GLenum type,const std::string& source) {
@@ -85,7 +98,7 @@ void main() {
     vec2 position=vec2(gl_FragCoord.x-geometry.z,geometry.y-(gl_FragCoord.y-geometry.w));
     vec2 source=(floor(position*vec2(640.0,480.0)/geometry.xy)+0.5)/vec2(640.0,480.0);
     if(hide_bezel==0) {
-        vec4 frame=texture2D(bezel_image,source);
+        vec4 frame=texture2D(bezel_image,position/geometry.xy);
         if(!all(equal(frame.rgb,vec3(1.0,0.0,1.0)))) {gl_FragColor=frame;return;}
     }
     vec2 p=position*coverage_scale.xy;
@@ -115,20 +128,28 @@ void main() {
             data=rgba.data();
         }
         const GLenum format=bgra?GL_BGRA:GL_RGBA;
-        if(!allocated[slot]) {
+        if(!allocated[slot] || texture_width[slot]!=width || texture_height[slot]!=height) {
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,slot==1?GL_LINEAR:GL_NEAREST);
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,slot==1?GL_LINEAR:GL_NEAREST);
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
             TexImage2D(GL_TEXTURE_2D,0,bgra && !desktop?GL_BGRA:GL_RGBA,width,height,0,format,GL_UNSIGNED_BYTE,data);allocated[slot]=true;
+            texture_width[slot]=width;texture_height[slot]=height;
         } else TexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,format,GL_UNSIGNED_BYTE,data);
     }
     void draw(const DisplayLayers& layers,DisplayViewport area,unsigned output_height) {
         State saved(*this);if(!program)initialize();
+        // SDL can leave a 640-pixel unpack stride after its own uploads. Our
+        // overlay and resized bezel have different, tightly packed row sizes.
+        // Reset for these uploads and restore SDL's state before returning.
+        PixelStorei(GL_UNPACK_ALIGNMENT,4);
+        if(desktop) {PixelStorei(GL_UNPACK_ROW_LENGTH,0);PixelStorei(GL_UNPACK_SKIP_ROWS,0);PixelStorei(GL_UNPACK_SKIP_PIXELS,0);}
         if(layers.background.size()!=output_pixels)throw std::runtime_error("Invalid GPU background dimensions");
         upload(0,layers.background,640,480);layers.overlay.texture_pixels(overlay);upload(1,overlay,320,260);
-        const bool have_bezel=layers.bezel && layers.bezel->size()==output_pixels;
-        if(have_bezel && bezel!=layers.bezel){upload(2,*layers.bezel,640,480);bezel=layers.bezel;}
-        else if(!allocated[2])upload(2,std::vector<std::uint32_t>(640*480,0xffff00ffu),640,480);
+        const bool have_bezel=!layers.hide_bezel && bezel_cache.prepare(layers.bezel,
+            layers.bezel_width,layers.bezel_height,area.width,area.height);
+        if(have_bezel && uploaded_bezel_revision!=bezel_cache.revision()) {
+            upload(2,bezel_cache.pixels(),area.width,area.height);uploaded_bezel_revision=bezel_cache.revision();
+        } else if(!allocated[2])upload(2,std::vector<std::uint32_t>(1,0xffff00ffu),1,1);
         for(unsigned i=0;i<3;++i){ActiveTexture(GL_TEXTURE0+i);BindTexture(GL_TEXTURE_2D,textures[i]);}
         UseProgram(program);Uniform4f(geometry,area.width,area.height,area.x,output_height-area.y-area.height);
         Uniform4f(scale,320.f/area.width,260.f/area.height,area.width/320.f,area.height/260.f);
@@ -142,4 +163,5 @@ void main() {
 GpuCoverage::GpuCoverage(bool desktop):p(std::make_unique<Impl>(desktop)){}
 GpuCoverage::~GpuCoverage()=default;
 void GpuCoverage::draw(const DisplayLayers& layers,DisplayViewport area,unsigned height){p->draw(layers,area,height);}
+std::uint64_t GpuCoverage::bezel_revision() const {return p->bezel_cache.revision();}
 }

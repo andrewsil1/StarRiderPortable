@@ -1,5 +1,5 @@
-#include "../src/vgg_sync_inputs.hpp"
-#include "../src/vgg_clock.hpp"
+#include "../src/shared/vgg_sync_inputs.hpp"
+#include "../src/shared/vgg_clock.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>

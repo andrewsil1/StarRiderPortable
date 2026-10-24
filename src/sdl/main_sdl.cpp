@@ -36,7 +36,7 @@ struct Picture {
 sr::Input replay_input(const std::vector<unsigned char>& bytes,unsigned field) {
     if(std::size_t(field)*2+1>=bytes.size())throw std::runtime_error("Replay exhausted");
     const unsigned mask=bytes[field*2]|(unsigned(bytes[field*2+1])<<8);
-    return {bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+    return {bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),
         bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
 }
 #endif
@@ -62,7 +62,7 @@ int main(int argc,char** argv) {
                 controls.pump();const auto input=controls.sample();if(controls.quit_requested())break;
                 const std::string report=controls.axis_report()+"steer="+std::to_string(input.steering_position)+
                     " throttle="+std::to_string(input.throttle_position)+" brake="+std::to_string(input.down ? 3 : std::max(0,input.brake_position))+" buttons="+
-                    std::to_string(input.turbo)+std::to_string(input.gear)+std::to_string(input.coin)+
+                    std::to_string(input.turbo)+std::to_string(input.coin)+
                     std::to_string(input.start1)+std::to_string(input.start2)+
                     " Gray="+(input.steering_position<0 ? "-" : std::to_string(sr::cabinet::steering_bits(input.steering_position)))+
                     "/"+(input.throttle_position<0 ? "-" : std::to_string(sr::cabinet::throttle_bits(input.throttle_position)));

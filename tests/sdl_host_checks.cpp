@@ -93,7 +93,7 @@ int main(int argc,char** argv) {
             auto mapped_options=options;
             mapped_options.bindings={{"left","button:wheel:0&!button:wheel:1"},
                 {"turbo","hat:wheel:0:right"},{"test","button:wheel:0&button:wheel:1"},
-                {"up","button:wheel:4"},{"gear","key:A"}};
+                {"up","button:wheel:4"},{"start2","key:A"}};
             Controls mapped(video ? video->window() : nullptr,mapped_options);
             if(video)focus(video->window(),SDL_WINDOWEVENT_FOCUS_GAINED);mapped.pump();
             SDL_JoystickSetVirtualButton(joystick,0,1);input=mapped.sample();
@@ -105,7 +105,7 @@ int main(int argc,char** argv) {
             require(input.turbo && input.up && input.throttle_position==-1,"Hat drives turbo; button drives throttle ramp");
             if(video) {
                 key(video->window(),SDL_SCANCODE_A,true);mapped.pump();input=mapped.sample();
-                require(input.gear,"Arbitrary keyboard binding");
+                require(input.start2,"Arbitrary keyboard binding");
                 key(video->window(),SDL_SCANCODE_A,false);mapped.pump();
             }
             SDL_JoystickSetVirtualButton(joystick,0,0);SDL_JoystickSetVirtualButton(joystick,1,0);
@@ -123,10 +123,10 @@ int main(int argc,char** argv) {
                     "--joystick","panel2=index:"+std::to_string(second_index)});
                 Controls cabinet(nullptr,cabinet_options);cabinet.pump();
                 SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_LEFT);input=cabinet.sample();
-                require(input.turbo && !input.gear && !input.coin,"Cabinet P1 green turbo");
+                require(input.turbo && !input.coin,"Cabinet P1 green turbo");
                 SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_CENTERED);
                 SDL_JoystickSetVirtualButton(joystick,1,1);input=cabinet.sample();
-                require(input.turbo && !input.gear,"Cabinet P2 green turbo");
+                require(input.turbo,"Cabinet P2 green turbo");
                 SDL_JoystickSetVirtualButton(joystick,1,0);
                 SDL_JoystickSetVirtualButton(second,0,1);input=cabinet.sample();
                 require(input.coin && !input.start1 && !input.start2,"Cabinet native shifted coin excludes starts");

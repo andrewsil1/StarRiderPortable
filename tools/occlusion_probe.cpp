@@ -83,7 +83,7 @@ int main(int argc,char **argv) {
         },true);
         for(;field<18000;++field) {
             const unsigned m=inputs[field*2]|unsigned(inputs[field*2+1])<<8;
-            const sr::Input in{bool(m&1),bool(m&2),bool(m&4),bool(m&8),bool(m&16),bool(m&32),
+            const sr::Input in{bool(m&1),bool(m&2),bool(m&4),bool(m&8),bool(m&16),
                 bool(m&64),bool(m&128),bool(m&256),bool(m&512),bool(m&1024),bool(m&2048)};
             request=sr::tick(in);sr::take_sound_audio();
         }

@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
             const unsigned mask=inputs[field*2]|(unsigned(inputs[field*2+1])<<8);
             // Recorded keyboard inputs from the baseline road-center driver.
             // No RAM, ROM, scores, geometry or settings are patched by this test.
-            const sr::Input input{bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+            const sr::Input input{bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),
                 bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
             const auto request = sr::tick(input);
             if (!request.redraw) throw std::runtime_error("Physical field failed to return");

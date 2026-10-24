@@ -14,12 +14,12 @@
 int main(int argc, char **argv) {
     try {
         if (argc != 7 && argc != 8) throw std::runtime_error(
-            "Usage: manchester_probe ASSETS baseline|zero|decoded PACKETS OUTPUT FIELDS straight|steering|gear|attract|follow|replay [INPUTS.bin]");
+            "Usage: manchester_probe ASSETS baseline|zero|decoded PACKETS OUTPUT FIELDS straight|steering|attract|follow|replay [INPUTS.bin]");
         const std::string arm=argv[2], scenario=argv[6];
         const unsigned fields=std::stoul(argv[5]);
         const bool published=arm.starts_with("published");
         if (arm!="baseline" && arm!="zero" && arm!="decoded" && !published) throw std::runtime_error("Unknown arm");
-        if (scenario!="straight" && scenario!="steering" && scenario!="gear" && scenario!="attract" && scenario!="follow" && scenario!="replay") throw std::runtime_error("Unknown scenario");
+        if (scenario!="straight" && scenario!="steering" && scenario!="attract" && scenario!="follow" && scenario!="replay") throw std::runtime_error("Unknown scenario");
         std::vector<unsigned char> replay;
         if(scenario=="replay") {
             if(argc!=8)throw std::runtime_error("Replay requires recorded inputs");
@@ -85,10 +85,9 @@ int main(int argc, char **argv) {
                 in.coin=(field>=7000 && field<7120)||(field>=7500 && field<7620);
                 in.start1=field>=8000 && field<8120;
                 in.up=in.turbo=field>8000;
-                in.gear=scenario=="gear" && field>8000;
                 if(scenario=="steering" && field>=9000) {
                     in.left=(field/600)%2==0;in.right=!in.left;
-                    in.down=field%1800>=1200;in.gear=field%2400>=1200;
+                    in.down=field%1800>=1200;
                 }
             }
             if(scenario=="follow" && sr::read_memory(0xa10e)==2) {
@@ -101,11 +100,11 @@ int main(int argc, char **argv) {
             }
             if(scenario=="replay") {
                 const unsigned mask=replay[field*2]|(unsigned(replay[field*2+1])<<8);
-                in={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+                in={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),
                     bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
             }
             unsigned mask=0;
-            const bool buttons[]={in.left,in.right,in.up,in.down,in.turbo,in.gear,in.start1,in.start2,in.coin,in.test,in.advance,in.reset};
+            const bool buttons[]={in.left,in.right,in.up,in.down,in.turbo,false,in.start1,in.start2,in.coin,in.test,in.advance,in.reset};
             for(unsigned i=0;i<12;++i)mask|=unsigned(buttons[i])<<i;
             inputs.put(char(mask));inputs.put(char(mask>>8));
             if(in.left)estimated_steer-=.5f;if(in.right)estimated_steer+=.5f;

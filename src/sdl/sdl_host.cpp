@@ -34,8 +34,8 @@ std::vector<std::string> split(const std::string& text,char separator) {
         start=end+1;
     }
 }
-const std::array<std::string,14> action_names{
-    "left","right","up","down","turbo","gear","start1","start2","coin","test","advance","reset","quit","bezel"};
+const std::array<std::string,13> action_names{
+    "left","right","up","down","turbo","start1","start2","coin","test","advance","reset","quit","bezel"};
 std::string joystick_path(int index) {
     const auto* path=SDL_JoystickPathForIndex(index);return path ? path : "";
 }
@@ -269,7 +269,7 @@ struct Controls::Impl {
     Uint32 mouse_buttons=0;
     std::int64_t mouse_x=0,mouse_y=0;
     std::map<std::string,Device> devices;
-    std::array<std::vector<Chord>,14> bindings;
+    std::array<std::vector<Chord>,13> bindings;
     struct AbsoluteAxis {std::string alias;unsigned index=0;bool seen=false,optional=false;};
     AbsoluteAxis steering,throttle,drive;
     AbsoluteAxis absolute_axis(const std::string& expression) const {
@@ -372,7 +372,7 @@ Controls::Controls(SDL_Window* window,const Options& options):p(std::make_unique
             throw std::invalid_argument("Invalid or duplicate joystick alias: "+alias);
         p->devices.insert_or_assign(alias,Impl::Device{selector});
     }
-    const std::array<std::string,14> defaults{"Left","Right","Up","Down","Z","X","1","2","3","Q","W","E","Escape","F1"};
+    const std::array<std::string,13> defaults{"Left","Right","Up","Down","Z","1","2","3","Q","W","E","Escape","F1"};
     for(unsigned i=0;i<defaults.size();++i)p->bindings[i].push_back({p->source("key:"+defaults[i])});
     p->steering=p->absolute_axis(options.steering_axis);
     p->throttle=p->absolute_axis(options.throttle_axis);
@@ -381,7 +381,8 @@ Controls::Controls(SDL_Window* window,const Options& options):p(std::make_unique
             p->drive={p->steering.alias,p->steering.index^1u,false,true};
     } else p->drive=p->absolute_axis(options.drive_axis);
     // Generic raw joystick defaults; named mappings can replace/add any action.
-    for(unsigned i=4;i<9;++i)p->bindings[i].push_back({p->source("button:default:"+std::to_string(i-4))});
+    for(const auto [action,button]:{std::pair{4,0},std::pair{5,2},std::pair{6,3},std::pair{7,4}})
+        p->bindings[action].push_back({p->source("button:default:"+std::to_string(button))});
     std::set<unsigned> replaced;
     for(const auto& [action,expression]:options.bindings) {
         const auto found=std::find(action_names.begin(),action_names.end(),action);
@@ -422,7 +423,7 @@ void Controls::pump() {
     }
 }
 Input Controls::sample() {
-    std::array<bool,14> state{};
+    std::array<bool,13> state{};
     const bool enabled=p->focused || p->options.background_input;
     if(enabled) {
         SDL_JoystickUpdate();
@@ -430,9 +431,9 @@ Input Controls::sample() {
             for(const auto& chord:p->bindings[i])
                 if(std::all_of(chord.begin(),chord.end(),[&](const auto& source){return p->active(source);})) {state[i]=true;break;}
     }
-    p->quit|=state[12];p->toggle|=state[13] && !p->previous_bezel;p->previous_bezel=state[13];
+    p->quit|=state[11];p->toggle|=state[12] && !p->previous_bezel;p->previous_bezel=state[12];
     p->mouse_x=p->mouse_y=0;
-    Input result{state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10],state[11]};
+    Input result{state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10]};
     const auto steering=p->raw_axis(p->steering),throttle=p->raw_axis(p->throttle);
     p->steering.seen|=steering.has_value();p->throttle.seen|=throttle.has_value();
     // A missing/focus-lost absolute device releases immediately. Keyboard-only

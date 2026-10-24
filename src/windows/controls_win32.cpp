@@ -46,7 +46,7 @@ unsigned keycode(std::string name) {
     if(const auto found=names.find(name);found!=names.end())return found->second;
     throw std::invalid_argument("Unknown Windows key: "+name+"; use vkNN for any virtual-key code");
 }
-constexpr std::array<const char*,14> actions{"left","right","up","down","turbo","gear","start1","start2","coin","test","advance","reset","quit","bezel"};
+constexpr std::array<const char*,13> actions{"left","right","up","down","turbo","start1","start2","coin","test","advance","reset","quit","bezel"};
 int resolve(const std::string& selector) {
     if(selector=="none")return -1;
     if(selector.starts_with("index:"))return int(number(selector.substr(6),65535));
@@ -84,7 +84,7 @@ struct Win32Controls::Impl {
     struct Source {std::string kind,alias;unsigned index=0;int direction=0;bool negate=false;};
     using Chord=std::vector<Source>;
     HWND window;linux_host::Options options;std::map<std::string,std::string> selectors;
-    std::array<std::vector<Chord>,14> bindings;
+    std::array<std::vector<Chord>,13> bindings;
     bool quit=false,toggle=false,previous_bezel=false,steering_seen=false,throttle_seen=false,drive_seen=false;
     POINT mouse{};bool mouse_seen=false;
     Source source(std::string expression) {
@@ -147,8 +147,8 @@ Win32Controls::Win32Controls(HWND owner,const linux_host::Options& options):p(st
         } else p->options.drive_axis="none";
     }
     p->validate_axis(options.steering_axis);p->validate_axis(options.throttle_axis);p->validate_axis(p->options.drive_axis);
-    const std::array<std::string,14> defaults{"Left","Right","Up","Down","Z","X","1","2","3","Q","W","E","Escape","F1"};
-    for(unsigned i=0;i<14;++i)p->bindings[i].push_back({p->source("key:"+defaults[i])});
+    const std::array<std::string,13> defaults{"Left","Right","Up","Down","Z","1","2","3","Q","W","E","Escape","F1"};
+    for(unsigned i=0;i<13;++i)p->bindings[i].push_back({p->source("key:"+defaults[i])});
     std::set<unsigned> replaced;
     for(const auto& [action,expression]:options.bindings) {
         auto found=std::find(actions.begin(),actions.end(),action);
@@ -176,11 +176,11 @@ Input Win32Controls::sample() {
 }
 Input Win32Controls::sample(const State& snapshot) {
     const bool enabled=snapshot.focused || p->options.background_input;
-    std::array<bool,14> state{};
-    if(enabled)for(unsigned i=0;i<14;++i)for(const auto& chord:p->bindings[i])
+    std::array<bool,13> state{};
+    if(enabled)for(unsigned i=0;i<13;++i)for(const auto& chord:p->bindings[i])
         if(std::all_of(chord.begin(),chord.end(),[&](const auto& source){return p->active(source,snapshot);})) {state[i]=true;break;}
-    p->quit|=state[12];p->toggle|=state[13] && !p->previous_bezel;p->previous_bezel=state[13];
-    Input result{state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10],state[11]};
+    p->quit|=state[11];p->toggle|=state[12] && !p->previous_bezel;p->previous_bezel=state[12];
+    Input result{state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10]};
     const auto steering=p->axis(p->options.steering_axis,snapshot),throttle=p->axis(p->options.throttle_axis,snapshot),drive=p->axis(p->options.drive_axis,snapshot);
     p->steering_seen|=steering.has_value();p->throttle_seen|=throttle.has_value();p->drive_seen|=drive.has_value();
     if(p->steering_seen && !state[0] && !state[1])result.steering_position=enabled && steering ? p->options.steering.position(*steering) : 32;

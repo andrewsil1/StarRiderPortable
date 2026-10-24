@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
             sr::Input in;
             if(scenario=="replay") {
                 const unsigned mask=inputs[field*2]|(unsigned(inputs[field*2+1])<<8);
-                in={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+                in={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),
                     bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
             } else if(scenario=="service") {
                 in.test=field==6000;

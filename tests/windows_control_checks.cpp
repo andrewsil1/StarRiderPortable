@@ -36,7 +36,7 @@ int main() {
         runtime.joysticks.emplace_back("panel","none");
         runtime.bindings={{"left","button:panel:2&!key:Left Shift"},{"turbo","hat:panel:0:left"},
             {"up","button:panel:3"},{"test","button:panel:2&key:Left Shift"},
-            {"quit","key:Left Shift&key:vk27"},{"gear","key:F13"}};
+            {"quit","key:Left Shift&key:vk27"},{"start2","key:F13"}};
         runtime.steering_axis="panel:0";runtime.drive_axis="panel:1";
         Win32Controls controls(nullptr,runtime);Win32Controls::State snapshot;
         auto& panel=snapshot.joysticks["panel"];panel.attached=true;panel.axis_count=2;
@@ -52,7 +52,7 @@ int main() {
         snapshot.keys[VK_LSHIFT]=true;input=controls.sample(snapshot);require(!input.left && input.test,"Shifted chord with ordinary suppression");
         panel.hat=8;panel.buttons[3]=true;input=controls.sample(snapshot);
         require(input.turbo && input.up && input.throttle_position==-1,"Hat drives turbo; button drives throttle ramp");
-        snapshot.keys[VK_F13]=true;input=controls.sample(snapshot);require(input.gear,"Arbitrary function-key mapping");
+        snapshot.keys[VK_F13]=true;input=controls.sample(snapshot);require(input.start2,"Arbitrary function-key mapping");
         snapshot.keys[VK_F1]=true;controls.sample(snapshot);require(controls.take_bezel_toggle() && !controls.take_bezel_toggle(),"Bezel toggle edge");
         controls.sample(snapshot);require(!controls.take_bezel_toggle(),"Held bezel does not repeat");
         snapshot.focused=false;input=controls.sample(snapshot);

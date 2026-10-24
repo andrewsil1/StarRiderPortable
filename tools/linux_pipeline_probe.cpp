@@ -41,7 +41,7 @@ public:
 };
 sr::Input input(const std::vector<unsigned char>& bytes,unsigned field){
     const unsigned mask=bytes[field*2]|(unsigned(bytes[field*2+1])<<8);
-    return {bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32),
+    return {bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),
         bool(mask&64),bool(mask&128),bool(mask&256),bool(mask&512),bool(mask&1024),bool(mask&2048)};
 }
 struct Completed {

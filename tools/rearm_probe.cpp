@@ -59,7 +59,7 @@ int main(int argc,char **argv) {
     in.up=in.turbo=field>6000;
     if((scenario=="steering" || scenario=="restart") && field>=7000) {
      in.left=(field/600)%2==0;in.right=!in.left;
-     in.down=(field%1800)>=1200;in.gear=(field%2400)>=1200;
+     in.down=(field%1800)>=1200;
     }
    }
    auto r=sr::tick(in);const auto t=sr::timing_state();auto audio=sr::take_sound_audio();

@@ -26,7 +26,8 @@ struct VideoSource {
 struct FieldAudio {
     virtual ~FieldAudio() = default;
     // Render/mix one disc interval plus integrated front/rear board effects.
-    // Returned PCM is interleaved stereo signed 16-bit at 48 kHz. With submit,
+    // Returned PCM is signed 16-bit at 48 kHz in the adapter's fixed layout
+    // (stereo, or FL/FR/BL/BR for Windows output). With submit,
     // the adapter must own/copy it until the device completes consumption.
     virtual std::vector<short> audio(int ordinal, int step, bool submit,
         const std::vector<std::array<float, 2>>& effects,

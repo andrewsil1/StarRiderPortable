@@ -51,7 +51,7 @@ public:
             pcm_hash ^= u & 255; pcm_hash *= 1099511628211ull;
             pcm_hash ^= u >> 8; pcm_hash *= 1099511628211ull;
         }
-        samples += pcm.size()/2;
+        samples += pcm.size()/media.audio_channels();
         const auto output_stats=media.output_stats();
         const double output_wait=output_stats.busy_slot_wait_ms-previous_output_wait;
         previous_output_wait=output_stats.busy_slot_wait_ms;
@@ -71,6 +71,7 @@ public:
              <<",\n\"request_hash\":"<<request_hash<<",\n\"pcm_hash\":"<<pcm_hash<<",\n\"pixel_hash\":"<<pixel_hash
              <<",\n\"ram_hash\":"<<d.ram_hash<<",\n\"vram_hash\":"<<d.vram_hash<<",\n\"nvram_hash\":"<<d.nvram_hash
              <<",\n\"cycles\":"<<sr::timing_state().cycles<<",\n\"sound_cycles\":"<<sound_cycles
+             <<",\n\"audio_channels\":"<<media.audio_channels()
              <<",\n\"rendered_samples\":"<<s.rendered_samples<<",\n\"submitted_samples\":"<<s.submitted_samples
              <<",\n\"played_samples\":"<<s.played_samples<<",\n\"resets\":"<<s.resets
              <<",\n\"busy_slot_resets\":"<<s.busy_slot_resets<<",\n\"deadline_rebases\":"<<rebases

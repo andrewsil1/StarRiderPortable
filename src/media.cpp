@@ -11,25 +11,28 @@ struct Media::Impl {
     sr_video::Prefetch video_worker;
     sr::media::AudioDecoder sound;
     std::unique_ptr<sr::host::AudioOutput> output;
+    unsigned channels;
     std::vector<std::int64_t> timestamps;
     std::vector<short> pcm;
     std::int64_t pcm_base = 0;
     sr::DiscAudioCadence audio_cadence;
     sr::DiscSampleClock sample_clock;
     SR_DIAGNOSTIC(std::uint64_t clipped_samples=0, rendered_samples=0;)
-    Impl(const std::filesystem::path& file,std::unique_ptr<sr::host::AudioOutput> device)
-        : video_worker(file), sound(file), output(std::move(device)) {
+    Impl(const std::filesystem::path& file,std::unique_ptr<sr::host::AudioOutput> device, unsigned layout)
+        : video_worker(file), sound(file), output(std::move(device)), channels(output ? output->channels() : layout) {
+        if (channels != 2 && channels != 4) throw std::runtime_error("Unsupported media audio layout");
         std::ifstream index(std::filesystem::path(file).concat(".frames"));
         std::int64_t stamp;
         while (index >> stamp) timestamps.push_back(stamp);
         if (timestamps.empty()) throw std::runtime_error("Missing .frames index");
     }
 };
-Media::Media(const std::filesystem::path& file,bool output)
-    : Media(file,output ? sr::host::make_audio_output() : nullptr) {}
-Media::Media(const std::filesystem::path& file,std::unique_ptr<sr::host::AudioOutput> output)
-    : p(std::make_unique<Impl>(file,std::move(output))) {}
+Media::Media(const std::filesystem::path& file,bool output,unsigned channels)
+    : Media(file,output ? sr::host::make_audio_output() : nullptr, channels) {}
+Media::Media(const std::filesystem::path& file,std::unique_ptr<sr::host::AudioOutput> output,unsigned channels)
+    : p(std::make_unique<Impl>(file,std::move(output),channels)) {}
 Media::~Media() = default;
+unsigned Media::audio_channels() const { return p->channels; }
 const std::vector<std::uint32_t>& Media::frame(int ordinal) { return p->video_worker.frame(ordinal); }
 void Media::prefetch_frame(int ordinal) { p->video_worker.hint(ordinal); }
 void Media::silence() { if(p->output) p->output->silence(); }
@@ -112,16 +115,19 @@ std::vector<short> Media::audio(int ordinal, int step, bool submit,
     // buses are front/rear effects, shared by left/right, as in the schematic.
     mix.dac1_front = 1;
     mix.dac2_rear = 1;
+    std::vector<short> result(count * p->channels);
     for (unsigned n = 0; n < count; ++n) {
+        auto quad = mix.quad(b.samples[n * 2] / 32768.f, b.samples[n * 2 + 1] / 32768.f,
+                            effects.empty() ? 0 : effects[n][0], effects.empty() ? 0 : effects[n][1]);
         auto stereo = mix.stereo(b.samples[n * 2] / 32768.f, b.samples[n * 2 + 1] / 32768.f,
                                  effects.empty() ? 0 : effects[n][0], effects.empty() ? 0 : effects[n][1]);
-        for (unsigned c = 0; c < 2; ++c) {
-            SR_DIAGNOSTIC(if (stereo[c] * 32768.f < -32768.f || stereo[c] * 32768.f > 32767.f)
+        for (unsigned c = 0; c < p->channels; ++c) {
+            const float sample = (p->channels == 4 ? quad[c] : stereo[c]) * 32768.f;
+            SR_DIAGNOSTIC(if (sample < -32768.f || sample > 32767.f)
                 ++p->clipped_samples;)
-            b.samples[n * 2 + c] = short(std::clamp(stereo[c] * 32768.f, -32768.f, 32767.f));
+            result[n * p->channels + c] = short(std::clamp(sample, -32768.f, 32767.f));
         }
     }
-    std::vector<short> result(b.samples.begin(), b.samples.begin() + count * 2);
     if (submit && p->output) p->output->submit(result);
     return result;
 }

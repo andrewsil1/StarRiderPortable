@@ -21,7 +21,9 @@ struct AudioOutputStats {
 #endif
 struct AudioOutput {
     virtual ~AudioOutput() = default;
-    // Signed 16-bit stereo at 48 kHz; copy before returning. Back pressure may
+    // Signed 16-bit at 48 kHz, interleaved stereo or FL/FR/BL/BR quad.
+    virtual unsigned channels() const { return 2; }
+    // Copy before returning. Back pressure may
     // wait for completion but must never overwrite a device-owned buffer.
     virtual void submit(std::span<const short> samples) = 0;
     virtual void silence() = 0;

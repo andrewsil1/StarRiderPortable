@@ -11,8 +11,10 @@ struct CapturedOutput {
 };
 class CaptureOutput final : public sr::host::AudioOutput {
     CapturedOutput& captured;
+    unsigned layout;
   public:
-    explicit CaptureOutput(CapturedOutput& state):captured(state){}
+    explicit CaptureOutput(CapturedOutput& state,unsigned channels=2):captured(state),layout(channels){}
+    unsigned channels() const override {return layout;}
     void submit(std::span<const short> samples) override {
         captured.samples.assign(samples.begin(),samples.end());
     }
@@ -117,6 +119,32 @@ int main(int argc, char **argv) {
         injected.drain();injected.silence();
         if(!captured.drained || !captured.silenced)
             throw std::runtime_error("Injected audio lifecycle not forwarded");
+        CapturedOutput quad_capture;
+        Media quad(path,std::make_unique<CaptureOutput>(quad_capture,4)), quad_dry(path,false,4);
+        Media stereo_dry(path,false);
+        // Exercise the actual media path, including muted transport, independent
+        // front/rear effects, quad interleave and asymmetric clipping.
+        for (const auto& request : requests) {
+            const sr::DiscAudioField field{true,request.gate,request.seek,801};
+            const auto plain=stereo_dry.audio(request.frame,request.step,false,{},field);
+            const auto clean=quad_dry.audio(request.frame,request.step,false,{},field);
+            std::vector<std::array<float,2>> effects(801);
+            for (unsigned n=0;n<801;++n)
+                effects[n] = n<200 ? std::array<float,2>{0,.125f} :
+                    n<400 ? std::array<float,2>{.125f,0} : std::array<float,2>{2,-2};
+            const auto mixed=quad.audio(request.frame,request.step,true,effects,field);
+            if(mixed.size()!=801*4 || quad_capture.samples!=mixed)
+                throw std::runtime_error("Quad block size or device submission mismatch");
+            for(unsigned n=0;n<801;++n) for(unsigned c=0;c<4;++c) {
+                if(clean[n*4+c]!=plain[n*2+c%2])
+                    throw std::runtime_error("Disc stereo separation or quad duplication changed");
+                const int delta=int(effects[n][c/2]*32768.f);
+                if(mixed[n*4+c]!=std::clamp(int(plain[n*2+c%2])+delta,-32768,32767))
+                    throw std::runtime_error("Quad front/rear isolation, channel order or clipping mismatch");
+            }
+        }
+        if(quad.output_stats().rendered_samples!=std::size(requests)*801)
+            throw std::runtime_error("Quad frame accounting counted channels as frames");
         std::cout << "Real media field audio, independent effects and injected output checks passed\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

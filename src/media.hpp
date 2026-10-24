@@ -19,10 +19,11 @@ class Media : public sr::host::VideoSource, public sr::host::FieldAudio {
     using OutputStats = sr::host::AudioOutputStats;
 
 #endif
-    explicit Media(const std::filesystem::path &file, bool output = true);
+    explicit Media(const std::filesystem::path &file, bool output = true, unsigned channels = 2);
     // Inject an independently owned sound adapter, or null for decode-only.
-    Media(const std::filesystem::path &file, std::unique_ptr<sr::host::AudioOutput> output);
+    Media(const std::filesystem::path &file, std::unique_ptr<sr::host::AudioOutput> output, unsigned channels = 2);
     ~Media() override;
+    unsigned audio_channels() const;
     // Valid until the next frame() call on this Media instance.
     const std::vector<std::uint32_t> &frame(int ordinal) override;
     // Optional exact next-frame hint; supersedes the previous speculative hint.

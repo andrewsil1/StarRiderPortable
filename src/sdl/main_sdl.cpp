@@ -64,6 +64,7 @@ int main(int argc,char** argv) {
                     " throttle="+std::to_string(input.throttle_position)+" brake="+std::to_string(input.down ? 3 : std::max(0,input.brake_position))+" buttons="+
                     std::to_string(input.turbo)+std::to_string(input.coin)+
                     std::to_string(input.start1)+std::to_string(input.start2)+
+                    " volume-change="+std::to_string(controls.take_volume_change())+
                     " Gray="+(input.steering_position<0 ? "-" : std::to_string(sr::cabinet::steering_bits(input.steering_position)))+
                     "/"+(input.throttle_position<0 ? "-" : std::to_string(sr::cabinet::throttle_bits(input.throttle_position)));
                 if(report!=previous) {std::cout<<report<<std::endl;if(video)SDL_SetWindowTitle(video->window(),report.c_str());previous=report;}
@@ -95,7 +96,8 @@ int main(int argc,char** argv) {
         if(!options.metrics.empty())timings.reserve(options.frames);
         auto milliseconds=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
 #endif
-        auto audio=options.no_audio ? std::unique_ptr<sr::host::AudioOutput>{} : make_sdl_audio(options);
+        auto audio=options.no_audio ? std::unique_ptr<SdlAudioOutput>{} : make_sdl_audio(options);
+        int volume=100;
         Media media(file,std::unique_ptr<sr::host::AudioOutput>{});
         const auto bezel=load_bezel_artwork(sr::preferred_bezel_path(options.assets/"frontal"));bool hide_bezel=options.no_bezel;
         const auto display_bezel=bezel.pixels;
@@ -142,6 +144,14 @@ int main(int argc,char** argv) {
                  <<" board_cpu="<<partition.board_cpu()<<'\n';
         auto sample_input=[&](unsigned field) {
             controls.pump();auto input=controls.sample();
+            const int change=controls.take_volume_change();
+            if(change && audio) {
+                const int adjusted=std::clamp(volume+change,0,100);
+                if(adjusted!=volume) {
+                    volume=adjusted;audio->set_volume(unsigned(volume));
+                    std::cout<<"Output volume: "<<volume<<"%\n";
+                }
+            }
             if(controls.take_bezel_toggle())hide_bezel=!hide_bezel;
 #if SR_DIAGNOSTICS
             if(!replay.empty())input=replay_input(replay,field+options.warmup);

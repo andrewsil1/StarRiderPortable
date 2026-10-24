@@ -1,4 +1,5 @@
 #include "sdl_host.hpp"
+#include "output_volume.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,8 +35,8 @@ std::vector<std::string> split(const std::string& text,char separator) {
         start=end+1;
     }
 }
-const std::array<std::string,13> action_names{
-    "left","right","up","down","turbo","start1","start2","coin","test","advance","reset","quit","bezel"};
+const std::array<std::string,15> action_names{
+    "left","right","up","down","turbo","start1","start2","coin","test","advance","reset","quit","bezel","volume-up","volume-down"};
 std::string joystick_path(int index) {
     const auto* path=SDL_JoystickPathForIndex(index);return path ? path : "";
 }
@@ -269,7 +270,9 @@ struct Controls::Impl {
     Uint32 mouse_buttons=0;
     std::int64_t mouse_x=0,mouse_y=0;
     std::map<std::string,Device> devices;
-    std::array<std::vector<Chord>,13> bindings;
+    std::array<std::vector<Chord>,15> bindings;
+    int volume_direction=0,volume_change=0;
+    std::chrono::steady_clock::time_point volume_repeat{};
     struct AbsoluteAxis {std::string alias;unsigned index=0;bool seen=false,optional=false;};
     AbsoluteAxis steering,throttle,drive;
     AbsoluteAxis absolute_axis(const std::string& expression) const {
@@ -423,7 +426,7 @@ void Controls::pump() {
     }
 }
 Input Controls::sample() {
-    std::array<bool,13> state{};
+    std::array<bool,15> state{};
     const bool enabled=p->focused || p->options.background_input;
     if(enabled) {
         SDL_JoystickUpdate();
@@ -432,6 +435,13 @@ Input Controls::sample() {
                 if(std::all_of(chord.begin(),chord.end(),[&](const auto& source){return p->active(source);})) {state[i]=true;break;}
     }
     p->quit|=state[11];p->toggle|=state[12] && !p->previous_bezel;p->previous_bezel=state[12];
+    const int direction=int(state[13])-int(state[14]);
+    const auto now=std::chrono::steady_clock::now();
+    if(direction && (direction!=p->volume_direction || now>=p->volume_repeat)) {
+        p->volume_change+=direction*5;
+        p->volume_repeat=now+std::chrono::milliseconds(direction!=p->volume_direction ? 400 : 150);
+    }
+    p->volume_direction=direction;
     p->mouse_x=p->mouse_y=0;
     Input result{state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10]};
     const auto steering=p->raw_axis(p->steering),throttle=p->raw_axis(p->throttle);
@@ -461,11 +471,15 @@ std::string Controls::axis_report() const {
 bool Controls::quit_requested() const {return p->quit;}
 bool Controls::take_bezel_toggle() {const bool result=p->toggle;p->toggle=false;return result;}
 
+int Controls::take_volume_change() {const int result=p->volume_change;p->volume_change=0;return result;}
+
 namespace {
-class Audio final : public host::AudioOutput {
+class Audio final : public SdlAudioOutput {
     SDL_AudioDeviceID device=0;
     unsigned maximum=0, startup=0;
     bool started=false;
+    unsigned volume=100;
+    std::vector<short> scaled;
     SR_DIAGNOSTIC(std::uint64_t submitted=0,empty=0,waits=0;unsigned resets=0;double wait_ms=0;)
     void wait_below(unsigned bytes) {
         const auto began=std::chrono::steady_clock::now();
@@ -491,12 +505,19 @@ class Audio final : public host::AudioOutput {
                  <<" buffer="<<obtained.samples<<" samples queue="<<options.audio_queue_ms<<" ms\n";
     }
     ~Audio() override {SDL_CloseAudioDevice(device);}
+    void set_volume(unsigned percent) override {volume=std::min(percent,100u);}
     void submit(std::span<const short> samples) override {
         if(samples.size()%2 || samples.size()>3204)throw std::invalid_argument("Invalid stereo audio block");
         const auto bytes=unsigned(samples.size_bytes());
         if(bytes>maximum)throw std::runtime_error("Audio block exceeds configured queue capacity");
         if(started)wait_below(maximum-bytes);
         SR_DIAGNOSTIC(if(started && submitted && SDL_GetQueuedAudioSize(device)==0)++empty;)
+        // Apply host gain after mixing, leaving emulated audio and audit PCM intact.
+        if(volume!=100) {
+            scaled.resize(samples.size());
+            attenuate_output(samples,scaled,volume);
+            samples=scaled;
+        }
         check(SDL_QueueAudio(device,samples.data(),bytes),"Queue device audio");
         SR_DIAGNOSTIC(submitted+=samples.size()/2;)
         if(!started && SDL_GetQueuedAudioSize(device)>=startup) {SDL_PauseAudioDevice(device,0);started=true;}
@@ -518,7 +539,7 @@ class Audio final : public host::AudioOutput {
 #endif
 };
 }
-std::unique_ptr<host::AudioOutput> make_sdl_audio(const Options& options) {return std::make_unique<Audio>(options);}
+std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options) {return std::make_unique<Audio>(options);}
 BezelArtwork load_bezel_artwork(const std::filesystem::path& file) {
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>;
     Surface source(SDL_LoadBMP(file.string().c_str()),SDL_FreeSurface);

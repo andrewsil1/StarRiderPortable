@@ -1,4 +1,5 @@
 #include "sdl_host.hpp"
+#include "output_volume.hpp"
 #include <iostream>
 #include <cstdlib>
 #include <stdexcept>
@@ -11,8 +12,16 @@ void key(SDL_Window* window,SDL_Scancode code,bool down) {
     SDL_Event e{};e.type=down ? SDL_KEYDOWN : SDL_KEYUP;e.key.windowID=SDL_GetWindowID(window);e.key.keysym.scancode=code;SDL_PushEvent(&e);
 }
 void audio_check(const sr::linux_host::Options& options) {
+    const std::array<short,6> source{-32768,-10001,-1,0,10001,32767};
+    std::array<short,6> scaled{};
+    sr::linux_host::attenuate_output(source,scaled,100);require(scaled==source,"Unity gain must be exact");
+    sr::linux_host::attenuate_output(source,scaled,50);
+    require(scaled==std::array<short,6>{-16384,-5000,0,0,5000,16383},"Signed stereo attenuation");
+    sr::linux_host::attenuate_output(source,scaled,0);
+    require(scaled==std::array<short,6>{},"Mute must silence every sample");
+    sr::linux_host::attenuate_output(source,scaled,101);require(scaled==source,"Gain must not amplify");
     auto audio=sr::linux_host::make_sdl_audio(options);std::vector<short> block(1602,0);
-    for(int i=0;i<6;++i)audio->submit(block);
+    for(unsigned volume:{100u,50u,0u,105u}) {audio->set_volume(volume);audio->submit(block);}
     audio->drain();audio->silence();audio->submit(block);audio->drain();
 }
 }
@@ -54,8 +63,19 @@ int main(int argc,char** argv) {
         {
             std::unique_ptr<Video> video;
             if(!input_only)video=std::make_unique<Video>(options);
+            options.bindings.emplace_back("volume-up","button:wheel:8");
+            options.bindings.emplace_back("volume-down","button:wheel:9");
             Controls controls(video ? video->window() : nullptr,options);
             controls.pump();if(video)focus(video->window(),SDL_WINDOWEVENT_FOCUS_GAINED);controls.pump();
+            SDL_JoystickSetVirtualButton(joystick,8,1);controls.sample();
+            require(controls.take_volume_change()==5 && controls.take_volume_change()==0,"Volume up press/consume");
+            controls.sample();require(controls.take_volume_change()==0,"Volume must not repeat every field");
+            SDL_Delay(420);controls.sample();require(controls.take_volume_change()==5,"Held volume repeats");
+            SDL_JoystickSetVirtualButton(joystick,9,1);controls.sample();
+            require(controls.take_volume_change()==0,"Opposing volume inputs cancel");
+            SDL_JoystickSetVirtualButton(joystick,8,0);controls.sample();
+            require(controls.take_volume_change()==-5,"Volume down press");
+            SDL_JoystickSetVirtualButton(joystick,9,0);controls.sample();
             SDL_JoystickSetVirtualAxis(joystick,0,-32768);SDL_JoystickSetVirtualAxis(joystick,1,32767);
             auto input=controls.sample();require(input.steering_position==0 && input.throttle_position==0,"Absolute initial axis states");
             SDL_JoystickSetVirtualAxis(joystick,0,32767);SDL_JoystickSetVirtualAxis(joystick,1,-32768);
@@ -122,6 +142,12 @@ int main(int argc,char** argv) {
                     "--joystick","panel=index:"+std::to_string(index),
                     "--joystick","panel2=index:"+std::to_string(second_index)});
                 Controls cabinet(nullptr,cabinet_options);cabinet.pump();
+                SDL_JoystickSetVirtualButton(joystick,8,1);input=cabinet.sample();
+                require(cabinet.take_volume_change()==5 && !input.turbo && !input.start1 && !input.coin,"Cabinet shifted green volume only");
+                SDL_JoystickSetVirtualButton(joystick,8,0);cabinet.sample();
+                SDL_JoystickSetVirtualButton(joystick,9,1);input=cabinet.sample();
+                require(cabinet.take_volume_change()==-5 && !input.turbo && !input.start1 && !input.coin,"Cabinet shifted blue volume only");
+                SDL_JoystickSetVirtualButton(joystick,9,0);cabinet.sample();
                 SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_LEFT);input=cabinet.sample();
                 require(input.turbo && !input.coin,"Cabinet P1 green turbo");
                 SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_CENTERED);

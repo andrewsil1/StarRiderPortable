@@ -57,10 +57,15 @@ class Controls final : public host::Controls {
     Input sample() override;
     bool quit_requested() const;
     bool take_bezel_toggle();
+    int take_volume_change();
     std::string axis_report() const;
 };
 
-std::unique_ptr<host::AudioOutput> make_sdl_audio(const Options& options);
+class SdlAudioOutput : public host::AudioOutput {
+  public:
+    virtual void set_volume(unsigned percent)=0;
+};
+std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options);
 BezelArtwork load_bezel_artwork(const std::filesystem::path& file);
 // Canonical 640x480 pixels retained for existing diagnostic probes.
 std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file);

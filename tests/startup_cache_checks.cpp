@@ -1,6 +1,8 @@
 #include "startup_cache.hpp"
 #include "sha256.hpp"
 #include "sound_board.hpp"
+#include "disc_data.hpp"
+#include "startup_cache_comparison.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -10,6 +12,8 @@ void require(bool v,const char* s) {if(!v)throw std::runtime_error(s);}
 int main(int argc,char** argv) {try {
     require(argc==2 || (argc==3 && std::string(argv[2])=="--smoke"),"Assets required");
     const bool smoke=argc==3;const std::filesystem::path assets=argv[1];
+    const auto video=assets/"video/StarRider_H264.mp4";
+    const sr::VerifiedDiscData disc(std::filesystem::path(video).concat(".biphase"),video);
     const auto directory=std::filesystem::current_path()/
         ("sr-startup-cache-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directory(directory);
@@ -18,7 +22,7 @@ int main(int argc,char** argv) {try {
     std::unique_ptr<sr::SoundBoard> sound;
     struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;
     const auto initialize=[&](const std::filesystem::path& nv = std::filesystem::path{}) {
-        sr::load(assets,nv);sr::use_disc_sync_timing();sr::load_disc_data(assets/"video/StarRider_H264.mp4");
+        sr::load(assets,nv);sr::use_disc_sync_timing();sr::load_disc_data(disc);
         sound=std::make_unique<sr::SoundBoard>(assets);sr::connect_sound(sound.get());
     };
     const auto persistent=[] {
@@ -34,24 +38,31 @@ int main(int argc,char** argv) {try {
     require(sr::startup_persistent_accesses()==0,"ROM used CMOS before cache boundary");
     require(milestone.startup_ready && std::filesystem::exists(file),"Milestone cache was not written");
     const auto checkpoint=sr::startup_checkpoint();
-    const auto input=[](unsigned f) {sr::Input i;i.coin=f==300;i.start1=f==500;i.up=f>500;i.left=f>=800 && f<1000;return i;};
-    const auto digest=[](sr::PreparedField f) {
-        sr::StateArchive a;
-        // Compare visible samples and all request semantics, excluding padding.
-        std::vector<std::uint32_t> pixels;f.overlay.texture_pixels(pixels);
-        a(f.request.frame,f.request.step,f.request.displacement,f.request.expanded,
-          f.request.redraw,f.request.seek,f.request.transport_enabled,f.effects,pixels);
-        return sr::sha256_bytes(a.take());
-    };
+    // The pre-CMOS milestone precedes the ROM's remaining initialization and
+    // attract-mode delay. Send ordinary held switches after that delay, rather
+    // than a one-field start pulse while the ROM is still ignoring Start.
+    const auto input=[](unsigned f) {sr::Input i;i.coin=(f>=2100 && f<2220)||(f>=2600 && f<2720);i.start1=f>=3100 && f<3220;i.up=f>3100;i.left=f>=3400 && f<3600;return i;};
+    const auto digest=sr::test::field_digest;
     std::vector<std::array<std::uint8_t,32>> outputs,boards;
-    const unsigned fields=smoke?100:3000;
-    bool gameplay=false;
+    // The measured replay enters gameplay at 3223. Retain the full 3400..3599
+    // steering interval and 400 released fields, rather than another 2000 fields
+    // of steady gameplay. Coverage assertions guard this bound against drift.
+    const unsigned fields=smoke?100:4000;
+    unsigned gameplay_fields=0,steering_fields=0,released_fields=0;
     for(unsigned f=0;f<fields;++f) {
-        outputs.push_back(digest(sr::prepare_field(input(f))));
-        gameplay|=sr::read_memory(0xa10e)==2;
+        const auto in=input(f);
+        outputs.push_back(digest(sr::prepare_field(in)));
+        const bool playing=sr::read_memory(0xa10e)==2;
+        gameplay_fields+=playing;
+        steering_fields+=playing && in.left;
+        released_fields+=playing && f>=3600 && !in.left;
         if(f%100==0)boards.push_back(sr::sha256_bytes(sr::startup_checkpoint()));
     }
-    if(!smoke)require(gameplay,"Post-cache replay did not enter gameplay");
+    if(!smoke) {
+        require(gameplay_fields>=600,"Post-cache replay did not exercise sustained gameplay");
+        require(steering_fields==200,"Post-cache replay did not exercise the complete gameplay steering interval");
+        require(released_fields>=300,"Post-cache replay did not exercise gameplay after steering release");
+    }
     initialize();sr::StartupCache restored(nvram,true);auto first=restored.restore();
     require(first && digest(*first)==digest(milestone),"Cached first field changed");
     require(sr::startup_checkpoint()==checkpoint,"Restored board state differs at milestone");
@@ -145,6 +156,8 @@ int main(int argc,char** argv) {try {
                 "Cached first-run CMOS initialization differs from full boot");
         std::cout<<"PASS first-run CMOS fill="<<erased<<" exact_state_after_fields=800\n"<<std::flush;
     }
-    std::cout<<"PASS boot_fields="<<boot<<" exact_restored_fields="<<fields<<" board_checkpoints="<<boards.size()<<'\n';
+    std::cout<<"PASS boot_fields="<<boot<<" exact_restored_fields="<<fields<<" board_checkpoints="<<boards.size()
+             <<" gameplay_fields="<<gameplay_fields<<" steering_fields="<<steering_fields
+             <<" released_fields="<<released_fields<<'\n';
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

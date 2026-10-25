@@ -23,6 +23,15 @@ int main() {
         require(hex(sr::sha256_file(file,6))=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","Offset SHA-256");
         {std::ofstream out(file,std::ios::binary);for(unsigned i=0;i<1000000;++i)out.put('a');}
         require(hex(sr::sha256_file(file))=="cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0","Multiblock SHA-256");
+        require(hex(sr::sha256_bytes({}))=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Empty memory SHA-256");
+        const std::vector<unsigned char> million(1000000,'a');
+        require(sr::sha256_bytes(million)==sr::sha256_file(file),"Memory/stream multiblock SHA-256 differs");
+        for(unsigned length:{1u,55u,56u,63u,64u,65u,65535u,65536u,65537u}) {
+            std::vector<unsigned char> data(length);
+            for(unsigned n=0;n<length;++n)data[n]=static_cast<unsigned char>(n*37);
+            {std::ofstream out(file,std::ios::binary|std::ios::trunc);out.write(reinterpret_cast<const char*>(data.data()),data.size());}
+            require(sr::sha256_bytes(data)==sr::sha256_file(file),"Memory/stream SHA-256 padding or buffer boundary differs");
+        }
         std::vector<std::uint32_t> base{0x102030,0x405060},bezel{0xff00ff,0xabcdef},output;
         sr::FieldRenderer::cabinet(base,bezel,false,output);
         require(output==std::vector<std::uint32_t>({0x102030,0xabcdef}),"Cabinet transparency");

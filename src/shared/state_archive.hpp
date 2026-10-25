@@ -17,6 +17,8 @@ class StateArchive {
 public:
     const bool loading;
     StateArchive():loading(false) {}
+    // Reuse a saving buffer's capacity without retaining its old contents.
+    explicit StateArchive(std::vector<unsigned char>&& buffer):output(std::move(buffer)),loading(false) {output.clear();}
     explicit StateArchive(std::span<const unsigned char> bytes):input(bytes),loading(true) {}
     void bytes(void* data,std::size_t size) {
         if(loading) {

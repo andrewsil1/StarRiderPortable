@@ -1,14 +1,10 @@
 // Included by main_win32.cpp only in Debug.
 sr::Input scripted_input(int tick) {
-    return {false,
-            false,
-            tick > 6000,
-            false,
-            tick > 6000,
-            false,
-            tick >= 6000 && tick < 6120,
-            false,
-            (tick >= 5000 && tick < 5120) || (tick >= 5500 && tick < 5620)};
+    sr::Input in;
+    in.up = in.turbo = tick > 6000;
+    in.start1 = tick >= 6000 && tick < 6120;
+    in.coin = (tick >= 5000 && tick < 5120) || (tick >= 5500 && tick < 5620);
+    return in;
 }
 sr::Input field_input(int field) {
     sr::Input in;

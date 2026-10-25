@@ -10,6 +10,9 @@
 
 namespace sr {
 // SHA-256 for content binding of prepared disc assets, independent of host APIs.
+// An optional tag lets an optimized observation helper own its instantiation,
+// rather than linking an unoptimized inline body from the Debug emulation core.
+template<class ImplementationTag=void>
 inline std::array<std::uint8_t, 32> sha256_stream(std::istream& input) {
     constexpr std::array<std::uint32_t, 64> k{
         0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -67,8 +70,19 @@ inline std::array<std::uint8_t,32> sha256_file(const std::filesystem::path& file
     if(!input)throw std::runtime_error("Cannot hash "+file.string());
     input.seekg(std::streamoff(skip));return sha256_stream(input);
 }
+template<class ImplementationTag=void>
 inline std::array<std::uint8_t,32> sha256_bytes(std::span<const unsigned char> bytes) {
-    std::istringstream input(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-    return sha256_stream(input);
+    // The hashing stream is read-only. View caller-owned memory rather than
+    // copying the entire payload through a string and an istringstream.
+    struct View : std::streambuf {
+        explicit View(std::span<const unsigned char> data) {
+            if(!data.empty()) {
+                auto* begin=const_cast<char*>(reinterpret_cast<const char*>(data.data()));
+                setg(begin,begin,begin+data.size());
+            }
+        }
+    } view(bytes);
+    std::istream input(&view);
+    return sha256_stream<ImplementationTag>(input);
 }
 } // namespace sr

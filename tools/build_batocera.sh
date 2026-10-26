@@ -31,7 +31,8 @@ else
 fi
 sdk="$alias_root/local/linux-sdk/root/usr"
 export LD_LIBRARY_PATH="$sdk/lib/x86_64-linux-gnu:$alias_root/local/arm64-sdk/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-build="$alias_root/local/batocera-build"
+# Use a fresh external build tree; migrated build caches retain historical paths.
+build="$alias_root/../experiments/cpp/builds/batocera"
 "$sdk/bin/cmake" -S "$alias_root" -B "$build" \
     -DCMAKE_TOOLCHAIN_FILE="$alias_root/cmake/BatoceraArm64.cmake" \
     -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -mtune=cortex-a72' \

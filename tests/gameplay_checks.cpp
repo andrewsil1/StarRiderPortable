@@ -1,5 +1,6 @@
 #include "core.hpp"
 #include "sound_board.hpp"
+#include "initialized_nvram.hpp"
 #include <bit>
 #include <fstream>
 #include <iterator>
@@ -17,7 +18,8 @@ int main(int argc, char **argv) {
         std::ifstream fixture(argv[2],std::ios::binary);
         const std::vector<unsigned char> inputs{std::istreambuf_iterator<char>(fixture),{}};
         if(inputs.size()!=18000*2)throw std::runtime_error("Occlusion input fixture length mismatch");
-        sr::load(argv[1]);
+        const sr::test::PrivateNvram settings(argv[1]);
+        sr::load(argv[1],settings.file);
         sr::use_disc_sync_timing();
         if(!baseline)sr::load_disc_data(std::filesystem::path(argv[1])/"video/StarRider_H264.mp4");
         sr::SoundBoard sound(argv[1]);

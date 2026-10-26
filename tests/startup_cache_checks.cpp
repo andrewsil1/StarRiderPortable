@@ -3,6 +3,7 @@
 #include "sound_board.hpp"
 #include "disc_data.hpp"
 #include "startup_cache_comparison.hpp"
+#include "initialized_nvram.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -19,10 +20,12 @@ int main(int argc,char** argv) {try {
     std::filesystem::create_directory(directory);
     struct Cleanup {std::filesystem::path p;~Cleanup(){std::error_code e;std::filesystem::remove_all(p,e);}} cleanup{directory};
     const auto nvram=directory/"state.bin",file=directory/"state.bin.startup-cache";
+    const auto factory=directory/"factory.bin";
+    sr::test::initialize_nvram(assets,factory);
     std::unique_ptr<sr::SoundBoard> sound;
     struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;
     const auto initialize=[&](const std::filesystem::path& nv = std::filesystem::path{}) {
-        sr::load(assets,nv);sr::use_disc_sync_timing();sr::load_disc_data(disc);
+        sr::load(assets,nv.empty()?factory:nv);sr::use_disc_sync_timing();sr::load_disc_data(disc);
         sound=std::make_unique<sr::SoundBoard>(assets);sr::connect_sound(sound.get());
     };
     const auto persistent=[] {

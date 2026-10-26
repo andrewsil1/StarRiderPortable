@@ -1,12 +1,16 @@
-# Uses the separately provisioned local SDKs. Keep the invocation path (which
-# may be a no-space symlink) rather than resolving it back to the physical path.
+# Cross compiler and deployment SDK are independent of checkout layout.
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
-get_filename_component(_starrider_local "${CMAKE_CURRENT_LIST_DIR}/../local" ABSOLUTE)
-set(CMAKE_SYSROOT "${_starrider_local}/arm64-sdk")
-set(CMAKE_CXX_COMPILER "${_starrider_local}/arm64-sdk/usr/bin/aarch64-linux-gnu-g++-13")
+set(STARRIDER_CROSS_CXX "$ENV{STARRIDER_CROSS_CXX}" CACHE FILEPATH "ARM64 cross compiler")
+set(STARRIDER_CROSS_SYSROOT "$ENV{STARRIDER_CROSS_SYSROOT}" CACHE PATH "Optional cross compiler sysroot")
+set(STARRIDER_TARGET_SDK "$ENV{STARRIDER_TARGET_SDK}" CACHE PATH "Verified ARM64 multimedia SDK")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES STARRIDER_CROSS_CXX STARRIDER_CROSS_SYSROOT STARRIDER_TARGET_SDK)
+set(CMAKE_CXX_COMPILER "${STARRIDER_CROSS_CXX}")
+if(STARRIDER_CROSS_SYSROOT)
+ set(CMAKE_SYSROOT "${STARRIDER_CROSS_SYSROOT}")
+endif()
 set(CMAKE_EXE_LINKER_FLAGS "-Wl,--unresolved-symbols=ignore-in-shared-libs")
-set(CMAKE_FIND_ROOT_PATH "${_starrider_local}/arm64-runtime" "${_starrider_local}/arm64-sdk/usr/aarch64-linux-gnu")
+set(CMAKE_FIND_ROOT_PATH "${STARRIDER_TARGET_SDK}" "${CMAKE_SYSROOT}")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

@@ -116,6 +116,24 @@ def verify(sdk, runtime_root):
     print("SDK headers and library hashes match the deployment OS")
 
 
+def verify_cross(sdk):
+    """Check a transferred snapshot without loading ARM libraries on the host.
+
+    This proves archive integrity, not that the remote OS is still unchanged;
+    the native verifier/runtime probe remains the deployment acceptance gate.
+    """
+    manifest = json.loads((sdk / "target-sdk.json").read_text())
+    if manifest["machine"] != "aarch64":
+        raise ValueError("An aarch64 deployment SDK is required")
+    for entry in manifest["libraries"]:
+        if digest(sdk / "lib" / entry["name"]) != entry["sha256"]:
+            raise ValueError(f"Transferred SDK library changed: {entry['name']}")
+    for name, expected in manifest["headers"].items():
+        if digest(sdk / name) != expected:
+            raise ValueError(f"Transferred SDK header changed: {name}")
+    print("ARM64 SDK snapshot hashes verified; validate runtime compatibility on the target")
+
+
 def download_sources(output):
     """Discover exact releases from target libraries; never select 'latest'."""
     if output.exists():
@@ -163,10 +181,13 @@ def main():
     parser.add_argument("--headers", type=Path, help="Matching FFmpeg/SDL include directory (creation only)")
     parser.add_argument("--output", type=Path, help="New persistent SDK directory on the target")
     parser.add_argument("--verify", type=Path, help="Verify an existing SDK instead of creating one")
+    parser.add_argument("--verify-cross", type=Path, help="Check transferred ARM64 SDK hashes without loading target libraries")
     parser.add_argument("--download-sources", type=Path, help="Discover target FFmpeg/SDL releases and fetch their exact upstream sources into a new directory")
     parser.add_argument("--runtime-root", type=Path, default=Path("/"), help="Actual OS root, or its read-only bind inside the compiler chroot")
     args = parser.parse_args()
-    if args.download_sources:
+    if args.verify_cross:
+        verify_cross(args.verify_cross.resolve())
+    elif args.download_sources:
         download_sources(args.download_sources.resolve())
     elif args.verify:
         verify(args.verify.resolve(), args.runtime_root.resolve())

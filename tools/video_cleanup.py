@@ -4,6 +4,7 @@ Preserves the reviewed two-channel mask layout and OpenCV operation order.
 """
 import numpy as np
 import cv2
+import road_protection
 W,H=760,336
 F=W*H*3//2
 FULL=760*488*3//2
@@ -76,7 +77,7 @@ def mix(original,filtered,weights):
 def road(a):
  return np.concatenate([a[:,:760*336],a[:,760*488:760*488+380*168],a[:,760*488*5//4:760*488*5//4+380*168]],axis=1)
 
-def clean_frames(context,reference,has_previous):
+def clean_frames(context,reference,has_previous,first_frame=0):
     """Context has one neighboring road frame per available side; no frame blending."""
     cv2.setNumThreads(1)
     original=np.frombuffer(context,np.uint8).reshape(-1,F)
@@ -84,22 +85,43 @@ def clean_frames(context,reference,has_previous):
     n=len(accepted);start=1 if has_previous else 0
     if len(original) not in (n+start,n+start+1):
         raise ValueError('Invalid neighboring-frame context')
+    if first_frame<start:
+        raise ValueError('Invalid first decoded frame ordinal')
+    protection=[road_protection.mask(first_frame-start+i) for i in range(len(original))]
     seeds=[]
-    for frame in original:
+    for frame,excluded in zip(original,protection):
         combined,y,uv,_=detect(frame)
-        seeds.append(np.stack([y>.25,combined>.25],axis=-1).astype(np.float32))
+        seed=np.stack([y>.25,combined>.25],axis=-1).astype(np.float32)
+        if excluded is not None:seed[excluded]=0
+        seeds.append(seed)
     # Do not split this into single-channel remaps: rounding differs at boundaries.
     stable=stabilize(np.array(seeds,np.float32),original)[:,:,:,1]
     weights=[]
-    for score in stable[start:start+n]:
+    for score,excluded in zip(stable[start:start+n],protection[start:start+n]):
         local=cv2.dilate((score>=.20).astype(np.float32),np.ones((3,3),np.uint8))
         mask=cv2.GaussianBlur(local,(3,3),.5);mask[mask>.90]=1;mask[mask<.05]=0
+        # Apply after all spatial/temporal operations so they cannot leak back
+        # into painted checks. Whole footprints keep native chroma weights zero.
+        if excluded is not None:mask[excluded]=0
         weights.append(mask)
     cleaned,stats=mix(original[start:start+n],road(accepted),np.array(weights,np.float32))
+    protected_frames=0;protected_samples=0
+    for i,excluded in enumerate(protection[start:start+n]):
+        if excluded is None:continue
+        protected_frames+=1
+        for begin,w,h in [(0,W,H),(W*H,W//2,H//2),(W*H*5//4,W//2,H//2)]:
+            region=excluded if w==W else excluded[::2,::2]
+            before=original[start+i,begin:begin+w*h].reshape(h,w)
+            after=cleaned[i,begin:begin+w*h].reshape(h,w)
+            if not np.array_equal(before[region],after[region]):
+                raise RuntimeError('Painted road samples changed')
+            protected_samples+=int(region.sum())
     result=accepted.copy()
     for full_start,road_start,size in [(0,0,760*336),(760*488,760*336,380*168),(760*488*5//4,760*336*5//4,380*168)]:
         result[:,full_start:full_start+size]=cleaned[:,road_start:road_start+size]
     for begin,end in [(760*336,760*488),(760*488+380*168,760*488*5//4),(760*488*5//4+380*168,FULL)]:
         if not np.array_equal(result[:,begin:end],accepted[:,begin:end]):
             raise RuntimeError('Protected reference samples changed')
-    return result,dict(stats,frames=n,protected_reference_samples_unchanged=True)
+    return result,dict(stats,frames=n,first_frame=first_frame,
+        painted_road_protected_frames=protected_frames,painted_road_verified_samples=protected_samples,
+        painted_road_samples_unchanged=True,protected_reference_samples_unchanged=True)

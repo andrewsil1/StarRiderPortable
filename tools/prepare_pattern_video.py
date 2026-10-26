@@ -20,7 +20,8 @@ import video_cleanup as k
 TOTAL=31961
 SOURCE_SHA='1f2d3803977579d77ba71523af1e8b4b9b2dd1722ad7194a8a1d599f6f0bb439'
 REFERENCE_SHA='f8bd74b8f7cea7a73e3540989a9bb2286969f7e796e63c1ab30e859d30173739'
-ACCEPTED_SHA='2a2a314628689c5e6011c0c3801609cb4aeceb9a777e697ed62ee6e6f3c63f2e'
+ACCEPTED_SHA='29f2993c4f3b8355212689787cf42f23a41b5a4aec6644237c739ad5cd407d24'
+PREVIOUS_SELECTIVE_SHA='2a2a314628689c5e6011c0c3801609cb4aeceb9a777e697ed62ee6e6f3c63f2e'
 SUFFIXES=['','.frames','.json','.biphase','.biphase.json']
 
 
@@ -92,8 +93,8 @@ def exact(stream,n):
     return bytes(result)
 
 
-def chunk_worker(path,context,reference,count,has_previous):
-    data,stats=k.clean_frames(context,reference,has_previous)
+def chunk_worker(path,context,reference,count,has_previous,first_frame):
+    data,stats=k.clean_frames(context,reference,has_previous,first_frame)
     require(len(data)==count,'Cleanup frame count changed')
     path=Path(path);partial=path.with_name(path.stem+'.partial.mkv')
     ffmpeg(['-y','-threads','1','-f','rawvideo','-pixel_format','yuv420p','-video_size','760x488',
@@ -195,10 +196,10 @@ def build(source,reference,output,work,workers,chunk_size,identity):
                 path=chunks/f'{index:04}.mkv';meta=path.with_suffix('.json')
                 if path.exists() and meta.exists():
                     record=json.loads(meta.read_text(encoding='utf-8'))
-                    require(record['frames']==count and record['encoded_sha256']==sha(path),'Resumed chunk integrity mismatch')
+                    require(record['frames']==count and record['first_frame']==first and record['encoded_sha256']==sha(path),'Resumed chunk integrity mismatch')
                     records.append(record)
                 else:
-                    pending.append(pool.submit(chunk_worker,str(path),previous+body+after,accepted,count,bool(previous)))
+                    pending.append(pool.submit(chunk_worker,str(path),previous+body+after,accepted,count,bool(previous),first))
                 previous=body[-k.F:];lookahead=after
                 if len(pending)>=workers+2:
                     records.append(pending.pop(0).result())
@@ -214,6 +215,10 @@ def build(source,reference,output,work,workers,chunk_size,identity):
                 process.terminate();process.wait()
             process.stdout.close()
     require(sum(r['frames'] for r in records)==TOTAL,'Chunk count changed')
+    protected_frames=sum(r['painted_road_protected_frames'] for r in records)
+    expected_protected=sum(end-first for first,end in k.road_protection.RANGES)
+    require(protected_frames==expected_protected,'Painted-road frame coverage differs')
+    require(all(r['painted_road_samples_unchanged'] for r in records),'Painted-road sample verification failed')
     write_json(work/'chunk-validation.json',records)
     listing=work/'chunks.txt'
     listing.write_text('\n'.join("file 'chunks/"+f'{i:04}.mkv'+"'" for i in range(len(records))),encoding='ascii')
@@ -230,6 +235,9 @@ def build(source,reference,output,work,workers,chunk_size,identity):
     write_json(Path(str(video)+'.json'),meta)
     subprocess.run([sys.executable,str(Path(__file__).with_name('prepare_disc_data.py')),str(source),str(video)],check=True)
     report=verify(video,reference);report['elapsed_seconds']=time.monotonic()-started
+    report.update(painted_road_protected_frames=protected_frames,
+        painted_road_verified_samples=sum(r['painted_road_verified_samples'] for r in records),
+        painted_road_preencode_samples_unchanged=True)
     write_json(work/'validation.json',report)
     # All validation precedes publication. Use a fresh staging destination and
     # promote its complete bundle while the game is closed (not an in-place upgrade).
@@ -286,12 +294,14 @@ def main():
     pin=args.reference_sha256 or (REFERENCE_SHA if args.reference else None)
     if pin:
         require(reference_hash==pin.lower(),'Frozen reference SHA256 differs; do not use the final output as its own reference')
-    require(reference_hash!=ACCEPTED_SHA,'The promoted selective output is not a global-cleanup reference')
-    identity=dict(recipe='local-yuv-checker-v1',source_sha256=source_hash,reference_sha256=reference_hash,
+    require(reference_hash not in {ACCEPTED_SHA,PREVIOUS_SELECTIVE_SHA},'A selective output is not a global-cleanup reference')
+    require(source_hash==k.road_protection.SOURCE_SHA256,'Road geometry belongs to another capture')
+    identity=dict(recipe='local-yuv-checker-v2-road-protection',source_sha256=source_hash,reference_sha256=reference_hash,
         total_frames=TOTAL,chunk_size=args.chunk_size,tone=k.TONE,mask='paired Y/YUV; .25 seed; adjacent motion; .20 threshold; 3x3 dilation; sigma .5 feather',
+        painted_road_protection=k.road_protection.description(),
         rearview='frozen reference unchanged before compression',numpy=k.np.__version__,opencv=k.cv2.__version__,
         ffmpeg=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0],
-        code_sha256={name:sha(Path(__file__).with_name(name)) for name in ['prepare_pattern_video.py','video_cleanup.py','prepare_media.py','prepare_disc_data.py']})
+        code_sha256={name:sha(Path(__file__).with_name(name)) for name in ['prepare_pattern_video.py','video_cleanup.py','road_protection.py','prepare_media.py','prepare_disc_data.py']})
     if args.verify_only:
         report=verify(output,reference)
         if args.report:

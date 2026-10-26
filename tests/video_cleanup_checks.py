@@ -45,13 +45,46 @@ class CleanupChecks(unittest.TestCase):
         road,reference=self.fixture()
         full,_=cleanup.clean_frames(road.tobytes(),reference.tobytes(),False)
         first,_=cleanup.clean_frames(road[:3].tobytes(),reference[:2].tobytes(),False)
-        second,_=cleanup.clean_frames(road[1:].tobytes(),reference[2:].tobytes(),True)
+        second,_=cleanup.clean_frames(road[1:].tobytes(),reference[2:].tobytes(),True,2)
         np.testing.assert_array_equal(full,np.concatenate([first,second]))
 
     def test_missing_context_is_rejected(self):
         road,reference=self.fixture()
         with self.assertRaises(ValueError):
             cleanup.clean_frames(road[:2].tobytes(),reference.tobytes(),False)
+
+    def test_painted_road_retains_all_planes_and_chunk_boundaries(self):
+        # Exercise both ends of every range, including the neighboring context.
+        for begin,end in cleanup.road_protection.RANGES:
+            for boundary in (begin,end):
+                road,reference=self.fixture(count=4,checker=False)
+                yy,xx=np.mgrid[:cleanup.H,:cleanup.W]
+                road[:,:cleanup.W*cleanup.H]=(100+24*((xx+yy)%2)).reshape(-1)
+                road[:,cleanup.W*cleanup.H:]=np.tile([110,150],(4,(cleanup.F-cleanup.W*cleanup.H)//2))
+                first=boundary-2
+                full,stats=cleanup.clean_frames(road.tobytes(),reference.tobytes(),False,first)
+                a,_=cleanup.clean_frames(road[:3].tobytes(),reference[:2].tobytes(),False,first)
+                b,_=cleanup.clean_frames(road[1:].tobytes(),reference[2:].tobytes(),True,first+2)
+                np.testing.assert_array_equal(full,np.concatenate([a,b]))
+                self.assertEqual(stats['painted_road_protected_frames'],2)
+                result=cleanup.road(full)
+                for i in range(4):
+                    region=cleanup.road_protection.mask(first+i)
+                    if region is None:continue
+                    for start,w,h in [(0,760,336),(760*336,380,168),(760*336*5//4,380,168)]:
+                        p=region if w==760 else region[::2,::2]
+                        np.testing.assert_array_equal(result[i,start:start+w*h].reshape(h,w)[p],road[i,start:start+w*h].reshape(h,w)[p])
+                self.assertGreater(stats['changed_sample_fraction'],0)
+
+    def test_annotation_bounds_and_shared_chroma(self):
+        previous=0
+        for begin,end in cleanup.road_protection.RANGES:
+            self.assertTrue(previous<begin<end<=preparation.TOTAL)
+            self.assertIsNone(cleanup.road_protection.mask(begin-1))
+            self.assertIsNone(cleanup.road_protection.mask(end))
+            region=cleanup.road_protection.mask(begin)
+            np.testing.assert_array_equal(region,region[::2,::2].repeat(2,0).repeat(2,1))
+            previous=end
 
 class IntermediateCleanupChecks(unittest.TestCase):
     def test_removes_disposable_files_preserving_outputs_and_evidence(self):

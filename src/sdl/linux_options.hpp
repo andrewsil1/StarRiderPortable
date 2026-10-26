@@ -1,6 +1,7 @@
 #pragma once
 #include "build_config.hpp"
 #include "cabinet_controls.hpp"
+#include "disc_sampling.hpp"
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -12,6 +13,7 @@ struct Options {
     std::string video_driver="auto", renderer="auto", audio_driver="auto", audio_device;
     int display=0, drm_device=-1, width=640, height=480;
     std::string fullscreen="off", scale="nearest";
+    VideoFilter video_filter=VideoFilter::automatic;
     bool vsync=true, integer_scale=false, no_audio=false, no_save=false, no_bezel=false;
     bool prepare_ahead=false, worker_affinity=true;
     bool real_time_startup=false, startup_cache=true;

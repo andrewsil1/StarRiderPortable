@@ -1,6 +1,7 @@
 #pragma once
 #include "host.hpp"
 #include "video_background.hpp"
+#include "disc_sampling.hpp"
 #include <algorithm>
 #include <stdexcept>
 
@@ -12,13 +13,19 @@ class FieldRenderer {
     bool expanded_ = false;
     std::vector<std::uint32_t> background_ = std::vector<std::uint32_t>(640 * 480);
     detail::CoverageOverlay coverage_;
+    bool retain_source_=false;
+    std::shared_ptr<const std::vector<std::uint32_t>> source_;
   public:
+    void retain_disc_source(bool enabled) {retain_source_=enabled;if(!enabled)source_.reset();}
+    const auto& disc_source() const {return source_;}
     bool needs_background(const VideoRequest& r) const {
         return frame_ != r.frame || displacement_ != r.displacement || expanded_ != r.expanded;
     }
     const std::vector<std::uint32_t>& background_pixels() const {return background_;}
     void background(const std::vector<std::uint32_t>& decoded, const VideoRequest& r) {
         if (decoded.size() != 760 * 488) throw std::runtime_error("Invalid decoded video dimensions");
+        if(retain_source_ && (!source_ || frame_!=r.frame))
+            source_=std::make_shared<const std::vector<std::uint32_t>>(decoded);
         video_background(decoded, r, background_);
         frame_ = r.frame; displacement_ = r.displacement; expanded_ = r.expanded;
     }

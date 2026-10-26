@@ -1,5 +1,7 @@
 """Prepare a frame-addressable H.264/AAC MP4 without altering source assets.
 Requires ffmpeg/ffprobe in PATH. Python 3.10+; standard library only.
+This is the basic/legacy-reference stage. Use prepare_pattern_video.py for the
+complete production cleanup from the original AVI in one invocation.
 """
 import argparse, hashlib, json, subprocess
 from fractions import Fraction
@@ -19,7 +21,7 @@ def inspect(path):
     return d,frames,tb
 
 def cleaned_video_graph():
-    """Approved SD capture treatment, masked to the two displayed picture windows.
+    """Legacy global reference treatment, masked to the two picture windows.
 
     Keep native 4:2:0 samples outside the windows unchanged before compression.
     Chroma shared with the excluded area stays original at odd window boundaries.
@@ -39,7 +41,7 @@ def cleaned_video_graph():
             '[base][treated][mask]maskedmerge=planes=7[video]')
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('output',type=Path);p.add_argument('--verify-only',action='store_true');p.add_argument('--cleaned',action='store_true',help='Apply the approved regional cleanup; requires dedot, median, bilateral, geq and maskedmerge filters');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('output',type=Path);p.add_argument('--verify-only',action='store_true');p.add_argument('--cleaned',action='store_true',help='Generate the legacy global-cleanup reference; final production cleanup uses prepare_pattern_video.py');a=p.parse_args()
     source=a.source.resolve();output=a.output.resolve()
     if source==output:raise ValueError('Source and output must differ')
     src=probe(source);vs=next(s for s in src['streams'] if s['codec_type']=='video');audio=next(s for s in src['streams'] if s['codec_type']=='audio')

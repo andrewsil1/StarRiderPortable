@@ -161,7 +161,7 @@ Video::Video(const Options& options) {
         if(!texture_)throw std::runtime_error(std::string("Create video texture: ")+SDL_GetError());
         check(SDL_SetTextureBlendMode(texture_,SDL_BLENDMODE_NONE),"Set video blending");
         SDL_RendererInfo info{};check(SDL_GetRendererInfo(renderer_,&info),"Get active renderer");
-        if(std::string(info.name)=="opengl" || std::string(info.name)=="opengles2")gpu_=std::make_unique<GpuCoverage>(std::string(info.name)=="opengl");
+        if(std::string(info.name)=="opengl" || std::string(info.name)=="opengles2")gpu_=std::make_unique<GpuCoverage>(std::string(info.name)=="opengl",options.video_filter);
         std::cout<<"Video: driver="<<SDL_GetCurrentVideoDriver()<<" renderer="<<info.name
                  <<" display="<<options.display<<" fullscreen="<<options.fullscreen
                  <<" vsync_requested="<<(options.vsync ? "on" : "off")<<'\n';

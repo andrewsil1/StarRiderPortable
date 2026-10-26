@@ -35,6 +35,7 @@ build="$alias_root/local/batocera-build"
 "$sdk/bin/cmake" -S "$alias_root" -B "$build" \
     -DCMAKE_TOOLCHAIN_FILE="$alias_root/cmake/BatoceraArm64.cmake" \
     -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -mtune=cortex-a72' \
+    -DCMAKE_SKIP_RPATH=ON \
     -DSTARRIDER_ENABLE_IPO=ON -DFFMPEG_ROOT="$alias_root/local/arm64-runtime" \
     -DSDL2_ROOT="$alias_root/local/arm64-runtime" \
     -DSTARRIDER_INSTALL_PROFILE=batocera "-DSTARRIDER_INSTALL_ASSETS=$assets" \

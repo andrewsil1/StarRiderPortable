@@ -48,6 +48,20 @@ int main() {
         alias=mask;sr::FieldRenderer::cabinet(full,alias,false,alias);require(alias==full,"Aliased bezel behavior changed");
         sr::FieldRenderer::cabinet(full,mask,true,output);require(output==full,"Whole cabinet debug bypass");
         sr::FieldRenderer::cabinet(full,{},false,output);require(output==full,"Missing bezel fallback changed");
+        {
+            sr::FieldRenderer renderer;renderer.retain_disc_source(true);
+            std::vector<std::uint32_t> decoded(760*488,0xff123456u);
+            renderer.background(decoded,{1,0,-433,true,true});
+            auto queued=renderer.disc_source();
+            decoded[0]=0xffabcdefu;
+            require(queued && (*queued)[0]==0xff123456u,"Queued disc source aliases decoder buffer");
+            renderer.background(decoded,{1,0,-435,true,true});
+            require(renderer.disc_source()==queued,"Pan-only update copied unchanged disc frame");
+            renderer.background(decoded,{2,0,-435,true,true});
+            require(renderer.disc_source()!=queued && (*renderer.disc_source())[0]==0xffabcdefu,"New disc frame not retained");
+            renderer.retain_disc_source(false);
+            require(!renderer.disc_source() && (*queued)[0]==0xff123456u,"Source lifetime ended before queued field");
+        }
         require(sr::bezel_to_output(full,480)==full,"Native bezel changed at load time");
         std::vector<std::uint32_t> legacy_bezel(640*520);
         for(unsigned y=0;y<520;++y)for(unsigned x=0;x<640;++x)

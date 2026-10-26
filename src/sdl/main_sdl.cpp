@@ -112,6 +112,8 @@ int main(int argc,char** argv) {
         const auto bezel=load_bezel_artwork(sr::preferred_bezel_path(options.assets/"frontal"));bool hide_bezel=options.no_bezel;
         const auto display_bezel=bezel.pixels;
         sr::FieldRenderer renderer;std::vector<std::uint32_t> output;
+        const auto disc_sampling=sr::disc_sampling_mode(options.video_filter);
+        renderer.retain_disc_source(video && disc_sampling!=sr::DiscSampling::current);
         SR_DIAGNOSTIC(sr::DisplayCompositor diagnostic_compositor;)
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
         sr::Startup startup(options.real_time_startup);
@@ -146,6 +148,10 @@ int main(int argc,char** argv) {
                 if(request.step)media.prefetch_frame(request.frame+request.step);
                 result.layers.emplace(sr::DisplayLayers{std::move(result.pixels),captured.field.overlay,display_bezel,captured.hide_bezel,bezel.width,bezel.height});
                 result.layers->background=renderer.background_pixels();
+                result.layers->disc_source=renderer.disc_source();
+                result.layers->disc_displacement=request.displacement;
+                result.layers->disc_expanded=request.expanded;
+                result.layers->disc_full_gpu=disc_sampling==sr::DiscSampling::full;
                 SR_DIAGNOSTIC(if(!options.metrics.empty()) {
                     diagnostic_compositor.compose(*result.layers,640,480,result.pixels);
                 })

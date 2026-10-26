@@ -12,6 +12,12 @@ struct DisplayLayers {
     std::shared_ptr<const std::vector<std::uint32_t>> bezel;
     bool hide_bezel=false;
     unsigned bezel_width=640,bezel_height=480;
+    // Optional immutable decoded picture for direct D3D/GL/GLES sampling.
+    // A queued field owns its source; the decoder may reuse its buffer immediately.
+    std::shared_ptr<const std::vector<std::uint32_t>> disc_source;
+    int disc_displacement=0;
+    bool disc_expanded=false;
+    bool disc_full_gpu=false;
 };
 class DisplayCompositor {
     detail::CoverageOverlay coverage;

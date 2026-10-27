@@ -1,4 +1,4 @@
-// Minimal standalone host for the unmodified MAME PIA/FIFO device sources.
+// Minimal standalone host for the vendored MAME PIA/FIFO device sources.
 // Implements callback binding, lifecycle, and registered snapshot storage; no chip logic.
 #pragma once
 #include "state_archive.hpp"

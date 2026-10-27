@@ -10,7 +10,8 @@ args=parser.parse_args()
 manifest=json.loads((args.vendor/"sources.json").read_text())
 for entry in manifest:
     path=args.vendor/Path(entry["path"]).name
-    if hashlib.sha256(path.read_bytes()).hexdigest().upper()!=entry["sha256"]:
+    expected=entry.get("patched_sha256",entry["sha256"])
+    if hashlib.sha256(path.read_bytes()).hexdigest().upper()!=expected:
         raise SystemExit(f"Pinned MAME device source changed: {path}")
 args.stamp.parent.mkdir(parents=True,exist_ok=True)
 args.stamp.write_text(manifest[0]["revision"]+"\n")

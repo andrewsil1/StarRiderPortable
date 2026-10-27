@@ -84,16 +84,16 @@ bool Fifo2812::input_busy() const { return impl->ir_r()!=0; }
 bool Fifo2812::flag() const { return impl->half; }
 void Fifo2812::data_pin(unsigned v) { impl->d_w(u8(v)); }
 void Fifo2812::load_pin(bool v) {
-    if(v!=impl->pl && v && impl->mr && !input_busy()) ++impl->occupancy;
     impl->pl=v; impl->pl_w(v);
+    impl->occupancy=impl->count_r();
 }
 void Fifo2812::pop_pin(bool v) {
-    if(v!=impl->pd && v && impl->mr && valid()) --impl->occupancy;
     impl->pd=v; impl->pd_w(v);
+    impl->occupancy=impl->count_r();
 }
 void Fifo2812::reset_pin(bool high) {
-    if(!high && impl->mr) impl->occupancy=0;
     impl->mr=high; impl->mr_w(high);
+    impl->occupancy=impl->count_r();
 }
 void Fifo2812::output_enable(bool high) { impl->oe_w(high); }
 void Fifo2812::load(unsigned v) {

@@ -3,6 +3,7 @@
 #include "6821pia.h"
 #include "2812fifo.h"
 #include <algorithm>
+#include <deque>
 #include <iostream>
 #include <tuple>
 #include <vector>
@@ -92,6 +93,7 @@ void pia_reference() {
 void fifo_cases() {
     sr::Fifo2812 f;
     f.pop_pin(true);
+    f.load(200); // First arrival is consumed by the already-high dump.
     for(unsigned i=0;i<31;++i) f.load(i+1);
     check(f.count()==31 && !f.full() && f.input_busy() && !f.valid(),"PD-high input busy at 31 occupied registers");
     bool rejected=false; try { f.load(99); } catch(const std::runtime_error &) { rejected=true; }
@@ -120,11 +122,264 @@ void fifo_reference() {
         }
         check(dut.output()==raw.q_r() && dut.valid()==bool(raw.or_r()) && dut.input_busy()==bool(raw.ir_r()) && dut.flag()==raw.half,"FIFO raw-source data/ready/half-full state");
         check(dut.count()<=32 && dut.flag()==(dut.count()>=15),"FIFO occupancy/flag consistency");
+        check(dut.count()==raw.count_r(),"wrapper count matches device after every pin event");
     }
+}
+void fifo_busy_rejection() {
+    // Synthetic sequence: exercise both a full FIFO and PD-held input blockage.
+    for(bool hold_output:{false,true}) {
+        sr::Fifo2812 f;
+        const unsigned capacity=hold_output?31:32;
+        f.pop_pin(hold_output);
+        if(hold_output) f.load(200); // Consume the first arrival, then block refill.
+        for(unsigned i=0;i<capacity;++i) f.load(i);
+        check(f.input_busy() && f.count()==capacity && f.flag(),"synthetic fill blocks input");
+        for(unsigned value:{165U,90U,255U}) {
+            f.data_pin(value); f.load_pin(true);
+            check(f.input_busy() && f.count()==capacity && f.flag() && f.valid()==!hold_output,
+                  "busy PL edge preserves occupancy and flags");
+            f.load_pin(false);
+        }
+        sr::StateArchive save; f.checkpoint(save); auto bytes=save.take();
+        // Restore into a previously used instance, including shadow count and pin levels.
+        sr::Fifo2812 restored; restored.load(200);
+        sr::StateArchive load{std::span<const unsigned char>(bytes)};
+        restored.checkpoint(load); load.finish();
+        for(auto *fifo:{&f,&restored}) {
+            check(fifo->input_busy() && fifo->count()==capacity && fifo->flag(),"busy checkpoint flags/count");
+            if(hold_output) fifo->pop_pin(false);
+            for(unsigned i=0;i<capacity;++i) {
+                check(fifo->valid() && fifo->output()==i && fifo->count()==capacity-i,
+                      "busy commands preserve every queued byte in order");
+                fifo->strobe();
+                check(fifo->flag()==(fifo->count()>=15),"drain preserves half-full flag");
+            }
+            check(!fifo->valid() && !fifo->input_busy() && !fifo->count() && !fifo->flag(),"ordered drain empties FIFO");
+            fifo->load(73);
+            check(fifo->valid() && fifo->output()==73 && fifo->count()==1,"subsequent ready load accepted");
+            fifo->reset();
+            check(!fifo->valid() && !fifo->input_busy() && !fifo->count() && !fifo->flag() && !fifo->output(),"reset clears rejected-load state");
+        }
+    }
+}
+void fifo_held_load_and_reset_release() {
+    sr::Fifo2812 f;
+    for(unsigned i=0;i<32;++i) f.load(i);
+    f.data_pin(201); f.load_pin(true); // Rejected while the input is occupied.
+    f.strobe();
+    check(f.count()==31 && f.input_busy() && f.output()==1,"held PL keeps original input busy after drain opens space");
+    f.data_pin(202); f.load_pin(true);
+    check(f.count()==31 && f.input_busy(),"held PL and data changes do not reload input");
+    f.load_pin(false);
+    check(!f.input_busy() && f.count()==31,"PL release permits original input to ripple");
+    for(unsigned i=1;i<32;++i) {
+        check(f.valid() && f.output()==i,"held PL preserves original queue"); f.strobe();
+    }
+    check(!f.count() && !f.valid(),"held PL adds no deferred command");
+
+    // Exercise both PL levels at reset release, with each PD level preserved.
+    for(bool pl:{false,true}) for(bool pd:{false,true}) {
+        sr::Fifo2812 original;
+        original.load(19); original.pop_pin(pd); original.load_pin(pl);
+        original.reset_pin(false);
+        original.data_pin(61); original.load_pin(!pl); original.load_pin(pl);
+        check(!original.count() && !original.input_busy() && !original.valid() && !original.output(),"MR low suppresses input loading");
+        // Save during reset; release must behave identically after restoration.
+        sr::StateArchive save; original.checkpoint(save); auto bytes=save.take();
+        sr::Fifo2812 restored;
+        sr::StateArchive load{std::span<const unsigned char>(bytes)};
+        restored.checkpoint(load); load.finish();
+        for(auto *fifo:{&original,&restored}) {
+            fifo->data_pin(87); fifo->reset_pin(true);
+            check(fifo->count()==unsigned(pl) && fifo->input_busy()==pl && !fifo->valid() && !fifo->flag(),"MR release loads exactly once iff PL high");
+            fifo->data_pin(94); fifo->reset_pin(true); fifo->load_pin(pl);
+            check(fifo->count()==unsigned(pl),"unchanged MR and PL do not retrigger");
+            if(pl) fifo->load_pin(false);
+            else fifo->load(87);
+            if(pd) {
+                check(!fifo->valid() && !fifo->count() && fifo->output()==87,"held PD consumes reset-release arrival");
+                fifo->load(87); // This second word waits behind the consumed word.
+            }
+            fifo->pop_pin(false);
+            check(fifo->valid() && fifo->output()==87 && fifo->count()==1,"reset release captures current data and preserves PD");
+            fifo->strobe();
+            check(!fifo->count() && !fifo->valid() && !fifo->input_busy(),"reset-release word drains once");
+            fifo->load(103);
+            check(fifo->valid() && fifo->output()==103 && fifo->count()==1,"normal load works after reset-release word");
+        }
+    }
+}
+void fifo_output_controls() {
+    machine_config config; RawFifo raw(config);
+    std::vector<unsigned> ready;
+    raw.or_cb().set([&](int v){ready.push_back(unsigned(v));});
+    raw.pd_w(1); raw.write(41);
+    check(raw.q_r()==41 && !raw.or_r() && raw.count_r()==0 && ready==std::vector<unsigned>{1,0},"PD-high first arrival pulses ready then is consumed");
+    raw.write(42); raw.write(43);
+    check(raw.q_r()==41 && !raw.or_r() && raw.count_r()==2,"PD-high later arrivals retain first output");
+    sr::StateArchive save; raw.checkpoint(save); auto bytes=save.take();
+    RawFifo restored(config); sr::StateArchive load{std::span<const unsigned char>(bytes)};
+    restored.checkpoint(load); load.finish();
+    for(auto *f:{&raw,&restored}) {
+        f->pd_w(0);
+        check(f->or_r() && f->q_r()==42 && f->count_r()==2,"PD release advances after checkpoint");
+        f->pd_w(1); f->pd_w(0);
+        check(f->q_r()==43 && f->count_r()==1,"PD release preserves queued order");
+        f->pd_w(1); f->mr_w(0); f->mr_w(1); f->write(44);
+        check(!f->or_r() && !f->count_r() && f->q_r()==44,"reset clears consumed-output state with PD preserved high");
+    }
+    sr::Fifo2812 f;
+    f.load(11); f.output_enable(false);
+    for(unsigned i=0;i<5;++i) f.strobe();
+    f.load(12);
+    check(f.count()==2 && f.valid() && f.output()==255,"OE-low ignores dump pulses and accepts input");
+    f.output_enable(true);
+    check(f.output()==11 && f.count()==2,"OE restores original undumped output");
+    f.strobe(); check(f.output()==12 && f.count()==1,"enabled dump resumes in order");
+    f.reset(); f.output_enable(false); f.pop_pin(true); f.load(51);
+    check(f.valid() && f.count()==1,"disabled dump does not consume first arrival");
+    f.pop_pin(false); f.output_enable(true);
+    check(f.output()==51 && f.count()==1,"inhibited held dump preserves first arrival");
+    f.reset();
+    for(unsigned i=0;i<32;++i) f.load(i);
+    f.output_enable(false);
+    sr::StateArchive disabled_save; f.checkpoint(disabled_save); auto disabled_bytes=disabled_save.take();
+    sr::Fifo2812 disabled_restore;
+    sr::StateArchive disabled_load{std::span<const unsigned char>(disabled_bytes)};
+    disabled_restore.checkpoint(disabled_load); disabled_load.finish();
+    for(auto *fifo:{&f,&disabled_restore}) {
+        for(unsigned i=0;i<20;++i) fifo->strobe();
+        check(fifo->count()==32 && fifo->full() && fifo->flag() && fifo->valid(),"OE-low checkpoint preserves full count and flags across dumps");
+        fifo->output_enable(true);
+        for(unsigned i=0;i<32;++i) {
+            check(fifo->valid() && fifo->output()==i,"OE-inhibited full queue drains in order"); fifo->strobe();
+        }
+        check(!fifo->count() && !fifo->flag() && !fifo->valid(),"enabled drain empties restored OE-inhibited queue");
+    }
+}
+void fifo_overlapping_output_controls() {
+    // A falling dump input must never overwrite an occupied output register,
+    // including when the rising edge was inhibited by OE.
+    for(unsigned size:{2U,15U,32U}) {
+        sr::Fifo2812 original;
+        for(unsigned i=0;i<size;++i) original.load(i+31);
+        original.output_enable(false); original.pop_pin(true);
+        sr::StateArchive save; original.checkpoint(save); auto bytes=save.take();
+        sr::Fifo2812 restored;
+        sr::StateArchive load{std::span<const unsigned char>(bytes)};
+        restored.checkpoint(load); load.finish();
+        for(auto *fifo:{&original,&restored}) {
+            fifo->output_enable(true);
+            // Do not turn the model's OE-edge choice into a hardware assertion.
+            const bool occupied=fifo->valid();
+            const unsigned word=fifo->output(),count=fifo->count();
+            fifo->pop_pin(false);
+            if(occupied) check(fifo->valid() && fifo->output()==word && fifo->count()==count,
+                               "overlapping inhibited dump cannot overwrite occupied output");
+            // With this model's unchanged OE-edge policy, every input survives.
+            check(fifo->count()==size,"overlap conserves modeled occupancy");
+            for(unsigned i=0;i<size;++i) {
+                check(fifo->valid() && fifo->output()==i+31 && fifo->count()==size-i,
+                      "overlap preserves complete synthetic queue");
+                fifo->strobe();
+                check(fifo->flag()==(fifo->count()>=15),"overlap drain preserves flag/count");
+            }
+            check(!fifo->count() && !fifo->valid(),"overlap drain empties queue");
+            fifo->reset(); fifo->load(97);
+            check(fifo->count()==1 && fifo->valid() && fifo->output()==97,"normal load after overlap reset");
+        }
+    }
+    machine_config config; RawFifo raw(config);
+    raw.write(61); raw.write(62);
+    std::vector<unsigned> ready;
+    raw.or_cb().set([&](int value){ready.push_back(unsigned(value));});
+    raw.oe_w(0); raw.pd_w(1); raw.oe_w(1);
+    ready.clear(); raw.pd_w(0);
+    check(ready.empty() && raw.q_r()==61 && raw.count_r()==2,
+          "inhibited dump release does not publish a spurious ready transition");
+}
+void fifo_overlap_reset_recovery() {
+    // MR overrides output control. Check recovery without asserting an
+    // undocumented word-consumption policy for the preceding OE/PD overlap.
+    for(unsigned sequence=0;sequence<4;++sequence) {
+        sr::Fifo2812 original;
+        original.load(17); original.load(18);
+        if(sequence==0 || sequence==2) {
+            original.output_enable(false); original.pop_pin(true);
+            if(sequence==2) original.output_enable(true);
+        } else {
+            original.pop_pin(true); original.output_enable(false);
+            if(sequence==3) original.pop_pin(false);
+        }
+        sr::StateArchive save; original.checkpoint(save); auto bytes=save.take();
+        sr::Fifo2812 restored;
+        sr::StateArchive load{std::span<const unsigned char>(bytes)};
+        restored.checkpoint(load); load.finish();
+        for(auto *fifo:{&original,&restored}) {
+            fifo->reset_pin(false);
+            check(!fifo->count() && !fifo->valid() && !fifo->flag() && !fifo->input_busy(),
+                  "MR clears state after either OE/PD edge ordering");
+            fifo->output_enable(true);
+            check(fifo->output()==0,"OE exposes reset output after overlap");
+            fifo->pop_pin(false); fifo->reset_pin(true);
+            fifo->load(71); fifo->load(72);
+            check(fifo->count()==2 && fifo->valid() && fifo->output()==71,"fresh load after overlap reset");
+            fifo->strobe();
+            check(fifo->count()==1 && fifo->valid() && fifo->output()==72,"fresh dump after overlap reset");
+            fifo->strobe();
+            check(!fifo->count() && !fifo->valid(),"no stale overlap command after reset");
+        }
+    }
+}
+void fifo_synthetic_queue_model() {
+    // Independent behavioral oracle for settled parallel pulses. OE only
+    // changes with PD low, avoiding the undocumented overlap policy.
+    sr::Fifo2812 f;
+    std::deque<unsigned> expected;
+    bool enabled=true;
+    unsigned rng=0x4d3928;
+    for(unsigned i=0;i<20000;++i) {
+        const auto word=random(rng);
+        switch(word%7) {
+        case 0: case 1: case 2:
+            if(expected.size()<32) { f.load((word>>16)&255); expected.push_back((word>>16)&255); }
+            else {
+                f.data_pin(word>>16); f.load_pin(true); f.load_pin(false);
+            }
+            break;
+        case 3: case 4:
+            f.strobe(); if(enabled && !expected.empty()) expected.pop_front(); break;
+        case 5: enabled=!enabled; f.output_enable(enabled); break;
+        case 6:
+            if((word>>8)%16==0) { f.reset(); expected.clear(); }
+            break;
+        }
+        check(f.count()==expected.size() && f.valid()==!expected.empty() && f.flag()==(expected.size()>=15),
+              "independent synthetic queue count/ready/flag");
+        if(enabled && !expected.empty()) check(f.output()==expected.front(),"independent synthetic queue data order");
+        if(!enabled) check(f.output()==255,"independent synthetic queue OE high impedance");
+        if(i%113==0) {
+            sr::StateArchive save; f.checkpoint(save); auto bytes=save.take();
+            // Disturb state before restoring into the same device.
+            f.reset(); f.output_enable(!enabled);
+            sr::StateArchive load{std::span<const unsigned char>(bytes)};
+            f.checkpoint(load); load.finish();
+            check(f.count()==expected.size() && f.valid()==!expected.empty() && f.flag()==(expected.size()>=15),
+                  "independent queue checkpoint flags/count");
+            check(!enabled?f.output()==255:expected.empty() || f.output()==expected.front(),
+                  "independent queue checkpoint output");
+        }
+    }
+    f.output_enable(true);
+    while(!expected.empty()) {
+        check(f.valid() && f.output()==expected.front(),"independent queue final ordered drain");
+        f.strobe(); expected.pop_front();
+    }
+    check(!f.count() && !f.valid() && !f.flag(),"independent queue final empty");
 }
 int main() {
     try {
-        pia_cases(); pia_reference(); fifo_cases(); fifo_reference();
+        pia_cases(); pia_reference(); fifo_cases(); fifo_busy_rejection(); fifo_held_load_and_reset_release(); fifo_output_controls(); fifo_overlapping_output_controls(); fifo_overlap_reset_recovery(); fifo_synthetic_queue_model(); fifo_reference();
         std::cout << "PIA/FIFO handshake, IRQ/reset/high-Z/input-ready cases and 160000 raw-source adapter operations passed\n";
     } catch(const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
 }

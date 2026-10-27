@@ -51,6 +51,7 @@ public:
 	int ir_r() const { return BIT(m_control, 0); }
 	int or_r() const { return BIT(m_control, LENGTH - 1); }
 	int flag_r();
+	unsigned count_r() const { return m_count; }
 
 	// read/write interface
 	u8 read();
@@ -63,6 +64,8 @@ protected:
 	virtual void device_reset() override ATTR_COLD;
 
 private:
+	void parallel_load();
+
 	enum { LENGTH = 32 };
 
 	// output callbacks
@@ -78,6 +81,7 @@ private:
 
 	// input line states
 	u8 m_d, m_mr, m_pl, m_pd, m_oe;
+	bool m_dumped = false;
 };
 
 DECLARE_DEVICE_TYPE(FIFO2812, fifo2812_device)

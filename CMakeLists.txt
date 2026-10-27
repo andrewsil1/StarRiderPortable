@@ -260,10 +260,15 @@ add_test(NAME disc_sync_default COMMAND disc_sync_checks ${STARRIDER_ASSETS} CON
 
 add_executable(gameplay_checks tests/gameplay_checks.cpp)
 target_link_libraries(gameplay_checks PRIVATE starrider_core)
+add_executable(gameplay_replay_checks tests/gameplay_replay_checks.cpp)
+target_link_libraries(gameplay_replay_checks PRIVATE starrider_core)
 
 if(STARRIDER_ASSETS)
     add_test(NAME production_gameplay COMMAND gameplay_checks "${STARRIDER_ASSETS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/occlusion-inputs.bin")
+    add_test(NAME gameplay_replay_contract COMMAND gameplay_replay_checks "${STARRIDER_ASSETS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/occlusion-inputs.bin")
+    set_tests_properties(gameplay_replay_contract PROPERTIES TIMEOUT 600 LABELS integration)
 endif()
 
 # Development executables are available only in Debug. Keep pure policy/device

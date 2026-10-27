@@ -24,7 +24,8 @@ and runtime data are supplied separately. Select your own asset directory:
 ./Start-StarRider.ps1 -AssetDirectory C:/games/starrider-assets
 ```
 
-Use `-AssetDirectory ''` for source-only checks. The C++ build uses checked-in
+Use `-AssetDirectory ''` for source-only checks. Hosted Windows/Linux Debug and Release checks are described in [source-only CI](CI.md).
+The C++ build uses checked-in
 sources and vendored MAME files.
 `tests/fixtures/occlusion-inputs.bin` contains input actions, not game ROMs or media.
 

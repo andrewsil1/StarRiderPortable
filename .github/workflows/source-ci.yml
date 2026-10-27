@@ -45,7 +45,8 @@ jobs:
         run: |
           # Same LGPL shared 8.1 SDK family as the Windows setup guide.
           # Resolve once, then verify the downloaded bytes against that asset's digest.
-          $release = Invoke-RestMethod 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest'
+          # Select the rolling tag, not GitHub's newest dated release.
+          $release = Invoke-RestMethod 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest'
           $assets = @($release.assets | Where-Object name -eq 'ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip')
           if ($assets.Count -ne 1) { throw 'Expected exactly one FFmpeg 8.1 shared SDK' }
           $asset = $assets[0]

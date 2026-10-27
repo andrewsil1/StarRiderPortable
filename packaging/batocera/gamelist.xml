@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+  <game>
+    <path>./Star Rider.sh</path>
+    <name>Star Rider</name>
+    <desc>Williams Star Rider (1983), standalone C++ emulator.</desc>
+    <developer>Williams</developer>
+    <publisher>Williams</publisher>
+    <releasedate>19830101T000000</releasedate>
+    <players>1</players>
+    <genre>Racing</genre>
+  </game>
+</gameList>

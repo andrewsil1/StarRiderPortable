@@ -1,0 +1,5 @@
+# Shell entry points must run after a normal Windows Git checkout/archive.
+*.sh text eol=lf
+# Build-time SHA256 checks cover the exact upstream bytes, not normalized text.
+third_party/mame6809/** -text
+third_party/mame_devices/** -text

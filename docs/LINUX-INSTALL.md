@@ -1,8 +1,10 @@
 # Linux and EmulationStation installation
 
-Installation copies the built executable, the supplied local ROM/media/bezel
-assets, default runtime configuration, launcher, game metadata and three ES
-artwork images. It registers a Star Rider system for the next EmulationStation
+Installation copies the built executable, supplied local ROM/media assets,
+default runtime configuration, launcher and text game metadata. The bundled
+procedural HD bezel fills a missing HD artwork file; supplied or installed HD
+overrides are preserved. Standalone CMake installation installs the bundled
+bezel first, then overlays any supplied assets. It registers a Star Rider system for the next EmulationStation
 restart. It does not download game assets, restart ES, or reboot the machine.
 
 ## Build scripts

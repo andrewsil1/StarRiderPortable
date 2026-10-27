@@ -18,7 +18,10 @@ cloned repository root.
 
 Supply the original game ROMs and `StarRider_Xvid.avi` capture separately.
 Keep game data outside the clone using the [asset checklist](GETTING-STARTED.md#asset-checklist).
-Supply any optional bezel artwork separately in the asset directory's `frontal/` folder.
+The project supplies an original procedural bezel in `artwork/frontal-hd.bmp`.
+Copy it to your asset directory's `frontal/` folder. Windows builds and Linux
+installation supply it when no HD bezel is already present. See its
+[provenance](artwork/PROVENANCE.md).
 
 If you already have the prepared MP4 and all four matching sidecars, copy
 that complete bundle into your asset directory's `video/` folder and skip conversion.

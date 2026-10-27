@@ -17,7 +17,10 @@ Build **Release** for normal play. The build uses the vendored MAME CPU backend.
 
 Obtain your own Star Rider ROMs and original `StarRider_Xvid.avi` laserdisc
 capture. These are not included in the clone;
-this repository provides no asset downloader. Supply optional bezel artwork separately in the asset directory's `frontal/` folder.
+this repository provides no asset downloader. Copy the supplied original
+`artwork/frontal-hd.bmp` into the asset directory's `frontal/` folder.
+Windows builds and Linux installation supply this default if no HD bezel
+is already present. See [artwork provenance](artwork/PROVENANCE.md).
 The supported input is the
 760x488, 30000/1001-fps capture with 31,961 decoded frames. Preserve the
 original emulator's asset names and directory layout; see the
@@ -408,7 +411,7 @@ case-sensitive on Linux. Extract assets rather than placing a ROM ZIP here.
 ```text
 starrider-assets/
   roms/                             Original named ROM/PROM files
-  frontal/frontal.bmp               Bezel; frontal-hd.bmp optionally takes precedence
+  frontal/frontal-hd.bmp            Supplied procedural bezel; custom HD artwork may replace it
   video/StarRider_H264.mp4
   video/StarRider_H264.mp4.frames
   video/StarRider_H264.mp4.biphase

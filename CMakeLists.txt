@@ -393,6 +393,7 @@ if(NOT WIN32)
   if(STARRIDER_INSTALL_PROFILE STREQUAL "standalone")
    install(TARGETS starrider RUNTIME DESTINATION bin)
    install(FILES starrider.conf DESTINATION share/starrider RENAME starrider.conf.example)
+   install(FILES artwork/frontal-hd.bmp DESTINATION share/starrider/assets/frontal)
    if(STARRIDER_INSTALL_ASSETS)
     install(DIRECTORY "${STARRIDER_INSTALL_ASSETS}/" DESTINATION share/starrider/assets
       PATTERN "NVRAM*" EXCLUDE PATTERN "DUMPRAM*" EXCLUDE)

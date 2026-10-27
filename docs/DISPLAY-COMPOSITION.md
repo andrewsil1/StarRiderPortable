@@ -52,12 +52,13 @@ The shader combines the overlay with the disc and then applies the keyed bezel.
 The bezel cache converts the exact magenta key into zero coverage before
 filtering, so magenta never contributes to edge colors.
 
-## High-resolution bezel test implementation
+## High-resolution bezel
 
 Both hosts prefer `ASSETS/frontal/frontal-hd.bmp` when it exists, otherwise
-they load the original `frontal.bmp`. This is an optional local artwork file;
-it is not bundled with the executable. Remove or rename the HD sibling to
-return to the original artwork. An invalid HD file produces a load error
+they load `frontal.bmp`. The repository supplies the default HD bitmap in
+`artwork/frontal-hd.bmp`; copy it into the asset directory to replace an existing
+bezel. Windows builds and Linux installation fill a missing HD file with this
+default. Existing user-supplied HD artwork is preserved. An invalid HD file produces a load error
 rather than silently selecting different artwork.
 
 Uncompressed BMP artwork may use any 4:3 size up to 4096 pixels per side,
@@ -136,7 +137,11 @@ the physical display mode. GPU interpolation and framebuffer quantization
 allow small channel errors: up to 2/255 in the D3D checks and 3/255 in GLES.
 No binary-threshold conversion is applied to partially covered edge pixels.
 
-## Optional bezel artwork
+## Supplied bezel artwork
 
-Supply a bitmap separately in `ASSETS/frontal/`. The renderer uses RGB
-`(255,0,255)` as transparent pixels and caches scaling at the current viewport.
+The supplied 1440x1080 bitmap is a procedural molded-plastic design with four
+mirror-symmetric openings. Its main viewport is rectangular, with a small rise
+above the central lower opening. The lower opaque margin is intentional.
+Construction and reproduction details are in [the provenance record](../artwork/PROVENANCE.md).
+Custom artwork can replace `ASSETS/frontal/frontal-hd.bmp`. The renderer uses
+RGB `(255,0,255)` as transparent pixels and caches scaling at the current viewport.

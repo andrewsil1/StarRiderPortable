@@ -274,6 +274,10 @@ def main():
             install.add(game / "assets" / data.relative_to(assets), source=data,
                         preserve=data.name.upper().startswith("NVRAM"))
     template = args.config_template or source / "starrider.conf"
+    # Fill a missing HD bezel without replacing deliberate user artwork.
+    hd_bezel = Path("frontal/frontal-hd.bmp")
+    if not (assets / hd_bezel).exists():
+        install.add(game / "assets" / hd_bezel, source=source / "artwork/frontal-hd.bmp", preserve=True)
     lines = [line for line in template.read_text(encoding="utf-8-sig").splitlines()
              if line.partition("=")[0].strip() not in ("assets", "nvram")]
     if not any(line.partition("=")[0].strip() == "fullscreen" for line in lines):

@@ -28,6 +28,14 @@ if ($AssetDirectory -and (Test-Path -LiteralPath $AssetDirectory -PathType Conta
 } else {
     $AssetDirectory = ''
 }
+if ($AssetDirectory) {
+    $bezelDirectory = Join-Path $AssetDirectory 'frontal'
+    $bezelDestination = Join-Path $bezelDirectory 'frontal-hd.bmp'
+    if (!(Test-Path -LiteralPath $bezelDestination)) {
+        New-Item -ItemType Directory -Force -Path $bezelDirectory | Out-Null
+        Copy-Item -LiteralPath (Join-Path $projectRoot 'artwork/frontal-hd.bmp') -Destination $bezelDestination
+    }
+}
 if ($FFmpegRoot) {
     & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DFFMPEG_ROOT=$FFmpegRoot" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)" "-DSTARRIDER_GPU_SPLIT=$($GpuSplit.IsPresent)"
 } else {

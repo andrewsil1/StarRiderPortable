@@ -87,6 +87,18 @@ class Installation(unittest.TestCase):
         self.assertNotIn("Install /userdata/roms/ports/starrider/assets/", result.stdout)
         self.assertEqual(installed_media.stat().st_mode & 0o777, 0o777)
 
+    def test_default_bezel_and_explicit_overrides(self):
+        self.put("/etc/os-release", "NAME=Batocera.linux\nID=buildroot\n")
+        self.run_install()
+        target = self.root / "userdata/roms/ports/starrider/assets/frontal/frontal-hd.bmp"
+        self.assertEqual(target.read_bytes(), (SOURCE / "artwork/frontal-hd.bmp").read_bytes())
+        target.write_bytes(b"synthetic installed artwork override")
+        self.run_install()
+        self.assertEqual(target.read_bytes(), b"synthetic installed artwork override")
+        (self.assets / "frontal/frontal-hd.bmp").write_bytes(b"synthetic supplied artwork override")
+        self.run_install()
+        self.assertEqual(target.read_bytes(), b"synthetic supplied artwork override")
+
     def test_retropie_auto_preserves_other_systems_and_ownership(self):
         home = self.root / "home/arcade"
         (home / "RetroPie").mkdir(parents=True)

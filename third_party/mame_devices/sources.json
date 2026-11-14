@@ -1,31 +1,29 @@
 [
   {
     "path": "src/devices/machine/6821pia.cpp",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "9EC05BF851920883D74AEA55062377D401F758D4E3C460A068013DEC912909F3"
   },
   {
     "path": "src/devices/machine/2812fifo.cpp",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
-    "sha256": "3979549ACF3C28344B4462D1A5A6F7EE0A27407ED97DAD1380FF954A0D46F20E",
-    "patched_sha256": "7CB485459E5F8185BE9A6B5E6A0A7A6963E2873E2A9CA1C9F8DA24FDB20E447B",
-    "local_modification": "Guard busy loads, support PL-high MR release, consume first PD-held arrival, inhibit PD with OE low and refill only empty output."
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
+    "sha256": "9B83A95C022AC253C9FAFE3638DDBA95DCC612715A8E7BF706D2B8A60B102D9F"
   },
   {
     "path": "src/devices/machine/6821pia.h",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "B37F5735EB0CB1B7CE27B0ED17155855CD6676B96AB70116082FCF684B6A10A1"
   },
   {
     "path": "src/devices/machine/2812fifo.h",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
-    "sha256": "C205BB06580CEC677F8CE82BA466B907E7CD503FBB76AEC72925B13CFDE72626",
-    "patched_sha256": "9D9A801A70A2A50C97391023331658F4560E7022364EB7BEC50E2162B4FB862F",
-    "local_modification": "Declare parallel-load helper, device count accessor and checkpointed consumed-output state."
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
+    "sha256": "BAC5EFF0660E2568BCE342B56F797382887E1B2CFB39D837BEB358300AAC801F",
+    "patched_sha256": "2A7DF5E9BF4C293B6046B2C91681FBE0AE594289242B1F34BD11D7255C79D8F6",
+    "local_modification": "Expose the device count to the standalone wrapper."
   },
   {
     "path": "docs/legal/BSD-3-Clause",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "A27554938D3DD6569931E5E18B93214A57F47BC1BB8B75FC32FDD18ABE042A07"
   }
 ]

@@ -1,37 +1,37 @@
 [
   {
     "path": "src/devices/cpu/m6809/m6809.cpp",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "BA2E2A018B033D4301CC00B219C698C89D0957267D1E977E0B93E1CCFD63F199"
   },
   {
     "path": "src/devices/cpu/m6809/m6809.h",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
-    "sha256": "ADEFC2FBCEA2A78B745B5E942359516CCF009B9E2F353C2C8DA7635A92BA67A4"
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
+    "sha256": "A8581492454D4123FC2548725AD9E7FEC0430C0B93E072E4E92A3761A4B72D59"
   },
   {
     "path": "src/devices/cpu/m6809/m6809.lst",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
-    "sha256": "F1395C6E7741903B86C0C4E003A649999E66F86B03FDD38EB565F635C77162BA"
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
+    "sha256": "91583A4C718C200F78B60ABCA9739D4D5AAF97B2C4656C5F4FFD0FF7A70A2BA2"
   },
   {
     "path": "src/devices/cpu/m6809/base6x09.lst",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "601F44E2B2B87177D276F90072F8B433C10007AE508AE83DEAB10F76605FDA89"
   },
   {
     "path": "src/devices/cpu/m6809/m6809inl.h",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "416AFFB0E6593DD6544576F8F298E897F69D5DE0FC736583346DA945C472BF60"
   },
   {
     "path": "src/devices/cpu/m6809/m6809make.py",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "4C64DA3F52075A7CBE292D8FBF51CA04F29E02FECE04FC24B68E75DD0D66E547"
   },
   {
     "path": "docs/legal/BSD-3-Clause",
-    "revision": "96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86",
+    "revision": "7cf19f1da70c3cd3fc361e03a3c68246295995af",
     "sha256": "A27554938D3DD6569931E5E18B93214A57F47BC1BB8B75FC32FDD18ABE042A07"
   }
 ]

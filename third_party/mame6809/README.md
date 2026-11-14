@@ -1,7 +1,7 @@
 # Standalone MAME MC6809E execution backend
 
-Pinned source: MAME `96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86`, retrieved
-October 19, 2026. `sources.json` contains upstream paths and SHA-256 hashes.
+Pinned source: MAME `7cf19f1da70c3cd3fc361e03a3c68246295995af`.
+`sources.json` contains upstream paths and SHA-256 hashes.
 The upstream files here are unmodified. The BSD-3-Clause text and upstream
 copyright notices are retained. The instruction generator is by Olivier
 Galibert; CPU implementation files identify Nathan Woods and historical credit.

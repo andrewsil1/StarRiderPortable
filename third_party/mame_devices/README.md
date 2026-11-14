@@ -1,14 +1,15 @@
 # Pinned MAME PIA and FIFO sources
 
 The 6821 and 2812 `.cpp`/`.h` files originate from MAME revision
-`96df6a708bdd2bcfa8a8a75a2330e0a6b806ac86`, retrieved October 19, 2026.
+`7cf19f1da70c3cd3fc361e03a3c68246295995af`.
 `sources.json` records original paths and upstream SHA-256 hashes, with a separate
 `patched_sha256` for locally modified files. Their BSD-3-Clause
 license text and original copyright notices are retained. The root build verifies
 those hashes before compiling `starrider_devices`; no network fetch is required.
 
-Local modifications to `2812fifo.cpp`/`.h`: data is latched on a PL rising edge only
-when the input register is free. A busy load preserves the queued byte and flags.
+The only local change is a count accessor in `2812fifo.h` for the standalone
+wrapper. Upstream latches data on a PL rising edge only when the input register
+is free. A busy load preserves the queued byte and flags.
 MR release with PL high also loads the current input word; it remains in the
 input register until PL falls. The wrapper counts this accepted word.
 This follows the AMD 1976 MOS/LSI Data Book, Am2812 application discussion,
@@ -24,7 +25,7 @@ board callback style, separates driven masks from resolved levels, resolves port
 and CB2 using explicit board pulls, and provides non-acknowledging PIA peeks.
 The default Star Rider pull resolution is high. FIFO occupancy is shadowed for
 diagnostics; input-ready, output-ready, data, ripple and half-full transitions
-come from the device implementation with the local fix above. The board-safe FIFO load refuses a busy
+come from the upstream device implementation. The board-safe FIFO load refuses a busy
 input; raw PL/data/PD/MR/OE interfaces remain available for tests and future wiring.
 
 FIFO reset preserves external pin levels, as the chip model does. The sound-board

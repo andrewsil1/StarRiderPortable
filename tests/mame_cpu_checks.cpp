@@ -54,6 +54,32 @@ void corrected_cases() {
     for(auto &e:stack.events) if(e.write) writes.push_back(e.address);
     check(writes==std::vector<uint16_t>{0x8fff,0x8ffe},"PSHS PC low-byte-first bus order");
 }
+void undefined_prefixes() {
+    // Immediate LDA exists on page 1 only. In either prefixed form, the
+    // fetched opcode is reused; the following byte is its operand.
+    for(uint8_t prefix : {0x10,0x11}) {
+        Bus bounded;
+        BasicBus<sr::mame_grouped::Cpu> grouped;
+        const auto code={prefix,uint8_t(0x86),uint8_t(0x42),uint8_t(0x12)};
+        bounded.load(code); grouped.load(code);
+        const auto start=bounded.cpu.cycles();
+        do {
+            check(bounded.cpu.resume(1)<=1,"Prefixed instruction must yield at each E cycle");
+        } while(!bounded.cpu.at_boundary());
+        check(bounded.cpu.cycles()-start==3,"Prefix adds one cycle to immediate LDA");
+        check(bounded.cpu.registers().a==0x42 && bounded.cpu.registers().pc==0x1003,
+              "Undefined page opcode executes as page 1");
+        const std::vector<Event> expected={
+            {start+1,false,0x1000,prefix,int(Cpu::Access::Opcode)},
+            {start+2,false,0x1001,0x86,int(Cpu::Access::Opcode)},
+            {start+3,false,0x1002,0x42,int(Cpu::Access::Argument)}
+        };
+        check(bounded.events==expected,"Undefined page opcode must not fetch an extra opcode");
+        check(grouped.finish()==3 && grouped.events==expected,"Grouped prefix bus trace");
+        check(bounded.finish()==2 && bounded.cpu.registers().pc==0x1004,
+              "Execution continues at the next instruction after a prefix");
+    }
+}
 void interrupts() {
     Bus b; b.load({0x12,0x10,0xce,0x90,0,0x12,0x1c,0xaf,0x12});
     b.memory[0xfffc]=0x20; b.memory[0x2000]=0x3b;
@@ -198,7 +224,7 @@ void scoped_execution() {
 }
 int main() {
     try {
-        corrected_cases(); interrupts(); chunking_and_instances(); waits_and_bus_phase(); exhaustive_byte_arithmetic(); split_dummy_reference(); scoped_execution();
-        std::cout << "MAME MC6809E SWI/CMPS, stack bus order, NMI/FIRQ/IRQ, waits, bus phase, chunked execution, grouped-reference comparison and 393216 arithmetic cases passed\n";
+        corrected_cases(); undefined_prefixes(); interrupts(); chunking_and_instances(); waits_and_bus_phase(); exhaustive_byte_arithmetic(); split_dummy_reference(); scoped_execution();
+        std::cout << "MAME MC6809E SWI/CMPS, undefined prefixes, stack bus order, NMI/FIRQ/IRQ, waits, bus phase, chunked execution, grouped-reference comparison and 393216 arithmetic cases passed\n";
     } catch(const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
 }

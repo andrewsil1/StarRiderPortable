@@ -1,4 +1,4 @@
-"""Build or verify the production selective-cleanup MP4 and hash-bound sidecars.
+"""Build or verify the legacy selective-cleanup MP4 and hash-bound sidecars.
 
 Requires Python 3.11+, tools/requirements-video-cleanup.txt and ffmpeg/ffprobe.
 Build to a fresh staging destination. Never run against an installed output.

@@ -441,9 +441,8 @@ int wmain(int argc, wchar_t **argv) {
 #endif
                 if(rf)sr::load_indexed_rf(media);
                 else {
-                // Decode once during media preparation. Require the matching
-                // sidecar for ordinary playback rather than silently losing
-                // the disc-authored occlusion geometry.
+                // Only the legacy player loads a separate Manchester sidecar.
+                // Indexed playback reads that data directly from the MP4.
 #if SR_DIAGNOSTICS
                 if(!legacy_playback && !compatibility_timing && !captured_data)
 #endif

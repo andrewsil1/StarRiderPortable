@@ -177,7 +177,7 @@ CLI counts may be omitted. Detailed mode contracts are in the Windows template.
 | --- | --- |
 | `--presentation-check` | Synthetic D3D11 readback window; no assets. Boolean. |
 | `--geometry-check DIR` | Four synthetic transform geometry images. |
-| `--disc-data FILE` | Interactive playback using captured decoded packets instead of normal sidecar; positive multiple of 42 bytes. |
+| `--disc-data FILE` | Legacy interactive playback using captured decoded packets instead of its sidecar; positive multiple of 42 bytes. Not used with indexed MP4s. |
 | `--scripted-check [N]` | Scripted gameplay check; default CLI count 15000. |
 | `--headless [N]` | Neutral-input steps and diagnostic state; default CLI count 15000. |
 | `--trace FILE.csv` | 15000 scripted steps, state/hash trace and FILE.commands.csv. |

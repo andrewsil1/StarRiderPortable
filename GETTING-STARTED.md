@@ -24,11 +24,10 @@ Windows builds and Linux installation supply this default if no HD bezel is
 already present. See [artwork provenance](artwork/PROVENANCE.md) and the
 [asset checklist](#asset-checklist).
 
-Use an external directory such as `C:/games/starrider-assets`. Copy the
-verified MP4 and four matching sidecars into the asset directory's `video/`
-folder. Never mix sidecars from different conversions. See
-[media status](docs/PRODUCTION-VIDEO.md#media-preparation) for what is required
-to prepare a new bundle from the corrected AVI.
+Use an external directory such as `C:/games/starrider-assets`. Put the indexed
+MP4 wherever you keep your media and pass its path with `--rf-media` and
+`--no-save`. The MP4 already contains the field data. See the
+[indexed launch instructions](README.md#indexed-laserdisc-media).
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
 ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
@@ -100,9 +99,9 @@ Credit requirements depend on the ROM adjustments/NVRAM.
 Supply the ROMs, artwork, and complete verified media bundle described in the
 [asset checklist](#asset-checklist). Use an external directory, for example
 `/home/arcade/games/starrider-assets` (replace `arcade` with your user).
-Copy all five files into the asset directory's `video/` folder. For updates,
-close the emulator and replace all five files together. See
-[media status](docs/PRODUCTION-VIDEO.md#media-preparation) for conversion limits.
+Pass the indexed MP4 path with `--rf-media`, `--no-save` and
+`--renderer opengles2` (or `opengl`). The field data is already in the MP4.
+See the [indexed launch instructions](README.md#indexed-laserdisc-media).
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
 ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
@@ -183,8 +182,8 @@ Performance still depends on the OS, display backend and configuration.
 
 ### 1. Acquire and place assets
 
-Use the same [asset checklist](#asset-checklist). Copy the **whole verified
-standalone bundle**, ROMs, and artwork to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
+Use the same [asset checklist](#asset-checklist). Copy the indexed MP4,
+ROMs, and artwork to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
 `/userdata/starrider-assets` on Batocera. Conversion need not run on the SBC.
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
@@ -394,7 +393,7 @@ The [loader](src/shared/core.cpp) and [sound loader](src/shared/sound_board.cpp)
 define the accepted names and sizes. Do not assume another ROM set's filenames
 are interchangeable.
 
-The MP4, `.frames`, and matching `.biphase` are required for ordinary playback.
+Only legacy playback requires the `.frames` index and matching `.biphase` data.
 The sidecars are bound to the exact MP4. Do not substitute the MAME CHD or the
 corrected AVI directly. See [media status](docs/PRODUCTION-VIDEO.md#media-preparation)
 before generating a replacement bundle.

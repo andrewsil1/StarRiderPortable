@@ -130,10 +130,10 @@ and [cabinet encoder calibration](CABINET-CONTROLS.md).
 
 FFmpeg 6 or newer development libraries are required: `avformat`, `avcodec`,
 `avutil`, `swscale`, `swresample`. The command-line FFmpeg executable alone is
-insufficient for linking the runtime decoder. The `.frames` index remains in
-100 ns units and the hash-bound `.biphase` file remains required for ordinary
-playback. Video is 760 x 488 and common output is 640 x 480, packed RGB on the
-existing little-endian host model. PCM is interleaved signed 16-bit at 48 kHz:
+insufficient for linking the runtime decoder. Indexed playback reads timed
+field records from the 720 x 524 MP4. The 760 x 488 legacy player uses an
+external `.frames` index in 100 ns units and a hash-bound `.biphase` file.
+Common output is 640 x 480, packed RGB on the existing little-endian host model. PCM is interleaved signed 16-bit at 48 kHz:
 stereo for SDL/decode-only, or FL/FR/BL/BR for the Windows adapter. WASAPI uses
 `WAVEFORMATEXTENSIBLE`, `KSAUDIO_SPEAKER_QUAD` and `AUTOCONVERTPCM` so the Windows
 engine performs speaker mapping/downmix and sample-rate conversion. No exclusive

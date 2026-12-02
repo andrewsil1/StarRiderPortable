@@ -135,7 +135,7 @@ void trace_blits(const std::filesystem::path &output);
 
 #endif
 void load(const std::filesystem::path &assets,const std::filesystem::path &nvram_file = {});
-// Load the hash-bound .biphase sidecar after selecting ordinary disc timing.
+// Legacy player only: load the hash-bound .biphase sidecar after selecting disc timing.
 // The raster publishes decoded bytes; the original ROM processes the packets.
 void load_disc_data(const std::filesystem::path &video,const std::filesystem::path &sidecar = {});
 class VerifiedDiscData;

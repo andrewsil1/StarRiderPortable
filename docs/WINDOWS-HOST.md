@@ -109,7 +109,8 @@ For a source-only build and checks without game data:
 Use `-Configuration Debug` for development. The script also builds the explicit
 `starrider_diagnostics` target and runs the Debug test selection. Supply assets
 to include ROM/media integration checks. Gameplay requires separately supplied
-ROMs, media and sidecars as described in the README.
+ROMs and the [indexed MP4](../README.md#indexed-laserdisc-media). Only the
+legacy player needs separate media sidecars.
 
 An existing `build/` cache retains its generator, architecture and selected
 Visual Studio installation. When changing these, rename the old build directory

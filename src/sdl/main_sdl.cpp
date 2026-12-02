@@ -208,7 +208,6 @@ int main(int argc,char** argv) {
             SR_DIAGNOSTIC(const auto began=std::chrono::steady_clock::now();)
             Picture result{captured.field.request,std::move(recycled),{},captured.ordinal};
             result.input_record=captured.input_record;
-            result.heat=captured.heat; result.race_state=captured.race_state; result.result=captured.result;
             result.accelerating=startup.skip_output(captured.field.startup_ready);
             result.preview=result.accelerating && startup.sample_video(std::chrono::steady_clock::now());
             SR_DIAGNOSTIC(result.core_ms=captured.field.core_ms;)

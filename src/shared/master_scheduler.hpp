@@ -1,4 +1,5 @@
 #pragma once
+#include "board_clock.hpp"
 #include "state_archive.hpp"
 #include "vgg_clock.hpp"
 #include "vgg_sync_inputs.hpp"
@@ -45,12 +46,16 @@ class MasterScheduler {
             (clock->inhibit()<<9) | (disk_h_n<<10) | (sync->q117_level()<<11) |
             (sync_pins.data<<12) | (sync_pins.clear_n<<13) | (edge<<14);
     }
+    // A settled PROM loop has few state transitions. Bound the feedback
+    // solve so incorrect wiring cannot hang an emulated master tick.
+    static constexpr unsigned feedback_settle_limit = 16;
+    static constexpr unsigned initial_prom_output = 0x04;
     bool drive(bool twelve) {
         const bool before=clock->state().e();
         if(sync) {
             // Close U117 -> U116 -> PROM -> E feedback at each electrical
             // transition. External sync settles before the oscillator changes.
-            for(unsigned n=0;n<16;++n) {
+            for(unsigned n=0;n<feedback_settle_limit;++n) {
                 const auto output=clock->state().outputs();
                 const auto div=clock->state().divider6();
                 const auto iq=clock->inhibit(), sq=sync->q117_level();
@@ -58,7 +63,7 @@ class MasterScheduler {
                 clock->drive(twelve,VggSyncInputs::stop_time(output),sync_pins.data,sync_pins.clear_n);
                 if(output==clock->state().outputs() && div==clock->state().divider6() &&
                    iq==clock->inhibit() && sq==sync->q117_level()) break;
-                if(n==15) throw std::runtime_error("Sync feedback did not settle");
+                if(n+1==feedback_settle_limit) throw std::runtime_error("Sync feedback did not settle");
             }
         } else clock->drive(twelve,stop_time,data,clear_n);
         return before && !clock->state().e();
@@ -70,7 +75,10 @@ public:
         a(time,edges,schedule_cursor,sample);
         if(schedule_cursor>=schedule.size())throw std::runtime_error("Clock checkpoint cursor");
     }
-    static constexpr unsigned ticks_per_us=24, ticks_per_sound_cycle=12;
+    // One 2 MHz sound E cycle spans twelve ticks of the 24 MHz master.
+    // Main CPU opportunities instead come from the VGG PROM's E output.
+    static constexpr unsigned ticks_per_us=board_clock::master_ticks_per_microsecond;
+    static constexpr unsigned ticks_per_sound_cycle=board_clock::master_ticks_per_sound_cycle;
     struct Step { unsigned ticks; bool cpu_edge; };
     void reset() { *this=MasterScheduler{}; }
     void pin_inputs(std::array<std::uint8_t,32> prom, std::vector<ClockInputEvent> events) {
@@ -83,7 +91,7 @@ public:
         // diagnostic epoch; it is not a reconstruction of power-on reset.
         sync.reset(); hsync={};
         schedule.clear(); edge_distance.clear(); schedule_cursor=loop_begin=0;
-        clock.emplace(prom); clock->begin(0x04,false,false);
+        clock.emplace(prom); clock->begin(initial_prom_output,false,false);
         inputs=std::move(events); cursor=0; edges=0;
         data=clear_n=stop_time=false;
         if(!inputs.empty() && inputs[0].tick==0) {

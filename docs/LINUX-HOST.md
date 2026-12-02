@@ -1,5 +1,8 @@
 # Interactive Linux host
 
+See the grouped [command-line and config reference](OPTIONS.md) for all options,
+platform differences and immediate `--help` / `/?` usage.
+
 `starrider` uses SDL2 for the native window/event loop, keyboard/mouse and raw
 joystick input, streaming ARGB8888 texture presentation, BMP loading and queued
 48 kHz stereo audio. FFmpeg performs MP4 demux/decode. The shared core and image
@@ -291,10 +294,9 @@ control acceptance must be reported separately from cross builds and virtual tes
 Preparation remains opt-in on all platforms, including SBCs. A future SBC-specific
 default requires a separate performance and input-latency assessment.
 
-Offline video preparation is a separate one-step workflow from the original AVI;
-see [production cleanup](VIDEO-CLEANUP.md). No Python image-processing packages
-are needed for normal playback.
-
+See [standalone media status](PRODUCTION-VIDEO.md#media-preparation) for the
+current conversion status. No Python image-processing packages are needed for
+normal playback.
 
 ## WSL2 and WSLg
 

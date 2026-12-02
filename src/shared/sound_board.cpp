@@ -1,10 +1,24 @@
 #include "sound_board.hpp"
+#include "disc_audio.hpp"
+#include "board_clock.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 
 namespace sr {
+namespace {
+constexpr double unsigned_dac_midpoint = 128.0;
+// Approximation of the coupling capacitor's high-pass response,
+// not a measurement of the cabinet amplifier.
+constexpr double ac_coupling_feedback = .998692;
+constexpr double effects_mix_gain = .18; // Cabinet level has not been calibrated.
+constexpr double attenuation_input_ohms = 4700;
+constexpr double attenuation_bias_ohms = 39000;
+constexpr double attenuation_bias_paths = 2;
+}
 SoundBoard::SoundBoard(const std::filesystem::path &assets) {
+    fast_timer = std::getenv("SR_EXPERIMENT_FAST_PTM") != nullptr;
     std::ifstream input(assets / "roms/R27U11.ROM", std::ios::binary);
     std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(input), {}};
     if (bytes.size() != rom.size())
@@ -14,8 +28,9 @@ SoundBoard::SoundBoard(const std::filesystem::path &assets) {
     cpu.write = [this](std::uint16_t a, std::uint8_t v) { cpu_write(a, v); };
     cpu.cycle = [this] { tick(); update_lines(); };
     SR_DIAGNOSTIC(cpu.instruction = [this](std::uint16_t) { ++stats.instructions; };)
-    // The sound ROM receives packets at C080 (PA), with its CA1 strobe. The
-    // incomplete MAME driver connects PB instead; do not reproduce that wiring.
+    // The command crosses from the host PIA's port B to the sound PIA's
+    // port A ($C080). CA1 strobes the command; the return line acknowledges
+    // it to the host. These are separate from the FIFO-to-DAC signals.
     host.port = [this](int side, unsigned v) {
         if (side == 1) {
             command.set_input(0, v);
@@ -75,11 +90,13 @@ void SoundBoard::update_status() {
         if (fifo[n].input_busy())
             bits |= n ? 128 : 8;
     }
-    unsigned mask = status.pins(0);
+    const unsigned mask = status.pins(0);
     status.set_input(1, bits | (mask & 0x77));
     status.c1(0, ((bits | mask) & 7) == 7);
     status.c2(0, ((bits | mask) & 0x70) == 0x70);
 }
+// These ranges mirror the board's partial address decoding. For example,
+// the timer occupies eight registers repeated across its selected region.
 unsigned SoundBoard::read(unsigned a) {
     a &= 65535;
     if (a >= 0xe000)
@@ -120,7 +137,7 @@ void SoundBoard::write(unsigned a, unsigned v) {
     } else if (a >= 0xc580 && a < 0xc600)
         status.write(a & 3, v);
     else if (a >= 0xc700) {
-        unsigned n = a >= 0xc780 ? 0 : 1;
+        const unsigned n = a >= 0xc780 ? 0 : 1;
         fifo[n].load(v);
         SR_DIAGNOSTIC(++stats.loads[n];)
         update_status();
@@ -131,44 +148,51 @@ float SoundBoard::attenuation(unsigned code) {
     // of 20k,10k,4.7k,2.2k,1k,470 ohms. A low bit enables its PNP/7407 pair.
     // R50=4.7k feeds the node; assume the 4.7k summing path is an AC ground.
     // Ideal switches, normalized to code 63; cabinet calibration is still open.
-    static constexpr double r[] = {20000, 10000, 4700, 2200, 1000, 470};
+    static constexpr double shunt_ohms[] = {20000, 10000, 4700, 2200, 1000, 470};
     static const auto table = [] {
         std::array<float, 64> result{};
         for (unsigned c = 0; c < 64; ++c) {
-            double conductance = 1.0 / 4700 + 2.0 / 39000;
+            double conductance = 1.0 / attenuation_input_ohms + attenuation_bias_paths / attenuation_bias_ohms;
             for (unsigned n = 0; n < 6; ++n)
                 if (!(c & (1 << n)))
-                    conductance += 2 / r[n];
-            result[c] = float((2 + 9400.0 / 39000) / (1 + 4700 * conductance));
+                    conductance += attenuation_bias_paths / shunt_ohms[n];
+            // The loading forms a voltage divider with R50. The numerator
+            // normalizes that divider to one when all switched shunts are off.
+            result[c] = float((attenuation_bias_paths + attenuation_bias_paths * attenuation_input_ohms / attenuation_bias_ohms)
+                              / (1 + attenuation_input_ohms * conductance));
         }
         return result;
     }();
     return table[code & 63];
 }
 void SoundBoard::tick() {
-    ptm.tick();
+    if (fast_timer) ptm.tick_fast();
+    else ptm.tick();
     ++elapsed_cycles; SR_DIAGNOSTIC(stats.cycles=elapsed_cycles;)
     if (signal_dirty) {
-        double d1 = (int(fifo[0].output()) - 128) / 128.0, d2 = (int(fifo[1].output()) - 128) / 128.0;
-        dac_signal = {.18 * (d1 * attenuation(gain[0]) + d2 * attenuation(gain[2])),
-                      .18 * (d1 * attenuation(gain[1]) + d2 * attenuation(gain[3]))};
+        const double d1 = (int(fifo[0].output()) - unsigned_dac_midpoint) / unsigned_dac_midpoint;
+        const double d2 = (int(fifo[1].output()) - unsigned_dac_midpoint) / unsigned_dac_midpoint;
+        // With W4 fitted and W3 open, DAC 1 feeds the right speakers
+        // and DAC 2 the left. Each has its own front and rear latch.
+        dac_signal = {effects_mix_gain*d2*attenuation(gain[2]), effects_mix_gain*d1*attenuation(gain[0]),
+                      effects_mix_gain*d2*attenuation(gain[3]), effects_mix_gain*d1*attenuation(gain[1])};
         signal_dirty = false;
     }
     // Integrate held DAC levels exactly over 48 kHz sample boundaries using a
     // rational phase accumulator. CPU bus effects occur at E-cycle boundaries.
-    unsigned units = 48000;
+    unsigned units = disc_audio_sample_rate_hz;
     while (units) {
-        unsigned part = std::min(units, 2000000 - phase);
-        for (int n = 0; n < 2; ++n)
+        const unsigned part = std::min(units, board_clock::sound_e_hz - phase);
+        for (unsigned n = 0; n < dac_signal.size(); ++n)
             area[n] += dac_signal[n] * part;
         phase += part;
         units -= part;
-        if (phase == 2000000) {
-            std::array<float, 2> sample;
-            for (int n = 0; n < 2; ++n) {
-                double x = area[n] / 2000000;
+        if (phase == board_clock::sound_e_hz) {
+            sr::EffectsSample sample;
+            for (unsigned n = 0; n < dac_signal.size(); ++n) {
+                const double x = area[n] / board_clock::sound_e_hz;
                 // Approximate AC coupling; cabinet-level calibration is pending.
-                filtered[n] = x - previous[n] + .998692 * filtered[n];
+                filtered[n] = x - previous[n] + ac_coupling_feedback * filtered[n];
                 previous[n] = x;
                 sample[n] = float(filtered[n]);
                 area[n] = 0;
@@ -215,7 +239,7 @@ void SoundBoard::run(std::uint64_t cycles) {
             const unsigned n=pending->address>=0xc780?0:1;
             if(!fifo[n].input_busy()) {
                 write(pending->address,pending->value); pending.reset();
-            } else if(elapsed_cycles-stall_start>=2000000)
+            } else if(elapsed_cycles-stall_start>=board_clock::sound_e_hz)
                 throw std::runtime_error("MAME sound FIFO clock stretch exceeded one second");
         } else {
             update_lines();
@@ -224,7 +248,7 @@ void SoundBoard::run(std::uint64_t cycles) {
         }
     }
 }
-std::vector<std::array<float, 2>> SoundBoard::take_audio() {
+std::vector<sr::EffectsSample> SoundBoard::take_audio() {
     auto result = std::move(audio);
     audio.clear();
     return result;

@@ -2,27 +2,17 @@
 
 ## Media preparation
 
-`tools/prepare_pattern_video.py` prepares playback media from the original AVI.
-It generates a global-cleanup reference, applies bounded pattern-specific YUV
-correction, encodes the result and creates/verifies the matching sidecars.
-See [media preparation](VIDEO-CLEANUP.md) for dependencies, commands and settings.
+For indexed playback, supply a 720×524 H.264/AAC MP4 with the timed
+Star Rider metadata track. The track preserves field order and contains
+Manchester bytes extracted before lossy video encoding. No sidecar is
+needed. The emulator does not open the corrected AVI or the MAME CHD.
+See the [options reference](OPTIONS.md#indexed-laserdisc-media-both) for
+launch settings. The repository does not provide the game media or a
+one-command conversion from the corrected capture.
 
-Native luma and 4:2:0 chroma use separate checker-detection thresholds and periods.
-Motion-aligned selection masks limit correction to short patches; unselected
-road samples keep the tone-matched original. Painted checks in all eight
-cosmodrome approaches are protected by source-frame-specific road polygons,
-including complete shared chroma footprints; their correction weights remain
-zero. The rear-view uses the global-reference treatment. Limited-range BT.601
-is an explicit interpretation of the capture, not independently established
-source metadata.
-
-The reviewed production MP4 with painted-road protection has SHA256
-`29f2993c4f3b8355212689787cf42f23a41b5a4aec6644237c739ad5cd407d24`.
-Its full bundle retains all 31,961 frames and the original disc-data mapping.
-Rebuilding with a different FFmpeg version can produce different compressed bytes.
-
-`tools/prepare_media.py --cleaned` generates only the global-reference stage.
-Calling it alone does not produce the final selective-cleanup recipe.
+The legacy player still accepts a compatible 760×488 MP4 and its four
+matching sidecars. The original Xvid conversion is retired. See the
+[historical cleanup record](VIDEO-CLEANUP.md) for its scope.
 
 ## Playback filters
 

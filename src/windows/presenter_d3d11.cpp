@@ -48,8 +48,9 @@ Texture2D overlay : register(t1);
 Texture2D bezel : register(t2);
 Texture2D disc : register(t3);
 Texture2D vertical_disc : register(t4);
+Texture2D rf_other : register(t5);
 SamplerState coverage : register(s1);
-cbuffer Display : register(b0) { float4 geometry; float4 options; float4 video; }
+cbuffer Display : register(b0) { float4 geometry; float4 options; float4 video; float4 rf_pan; float4 rf_field; float4 rf_gain; }
 float cubic_weight(float t) {
     t=abs(t);const float a=-0.75;
     return t<=1 ? (a+2)*t*t*t-(a+3)*t*t+1 : (t<2 ? a*t*t*t-5*a*t*t+8*a*t-4*a : 0);
@@ -128,6 +129,85 @@ float4 layer_main(Vertex v,int method) {
 float4 layered(Vertex v) : SV_TARGET {return layer_main(v,1);}
 float4 layered_direct(Vertex v) : SV_TARGET {return layer_main(v,0);}
 float4 layered_bilinear(Vertex v) : SV_TARGET {return layer_main(v,2);}
+
+// The source is already field-aware. Sample the native RF aperture, then
+// place the foreground's two-row VGG cells over exactly that same crop.
+float4 rf_display(Vertex v) : SV_TARGET {
+    float2 position=v.position.xy-geometry.zw;
+    float4 frame=options.x>0.5 ? 0 : bezel.Load(int3(int2(position),0));
+    if(options.w>0.5 && options.x<0.5) {
+        // Shape one continuous opening. Its shoulders narrow at the top
+        // and turn down into the original vertical edges with no flat ledge.
+        float2 logical=position*float2(640.0,480.0)/geometry.xy;
+        const float side=128.0/9.0;       // HD bitmap's opening begins at x=32/1440
+        const float shoulder=320.0-side;
+        const float top_half_width=145.0; // leaves the whole first-line antenna visible
+        const float join_height=320.0/9.0; // HD bitmap sides run straight below y=80/1080
+        if(logical.y<join_height && abs(logical.x-320.0)<shoulder+1.0) {
+            float t=logical.y/join_height;
+            float half_width=lerp(top_half_width,shoulder,t*(2.0-t));
+            float distance=abs(logical.x-320.0);
+            float feather=0.5*640.0/geometry.x;
+            float opacity=smoothstep(half_width-feather,half_width+feather,distance);
+            // Preserve the original edge sampling exactly at the tangent.
+            opacity=lerp(opacity,frame.a,smoothstep(join_height-2.0,join_height,logical.y));
+            if(opacity<frame.a)frame*=opacity/frame.a;
+            else if(opacity>frame.a) {
+                // Carry the existing charcoal texture through the extra
+                // corner material without moving or covering the game raster.
+                float2 uv=float2(position.x/geometry.x,min(logical.y,18.0)/480.0);
+                frame+=float4(bezel.Load(int3(int2(uv*geometry.xy),0)).rgb,1.0)*(opacity-frame.a);
+            }
+        }
+    }
+
+    if(frame.a>=1) return frame;
+    // The VGG foreground starts at logical cell (6,16) in this crop.
+    // Integrate coverage across adjacent cells when enlarging; at reduced
+    // size the nearest-cell fallback keeps the background visible.
+    float2 ratio=float2(312,240)/geometry.xy;
+    float2 p=position*ratio+float2(6,16);
+    float2 f=frac(p);
+    float4 ink;
+    if(all(ratio<=1)) {
+        float2 uv=(floor(p)+min(f/ratio,0.5)+max((f-1)/ratio+0.5,0))/float2(320,260);
+        ink=overlay.SampleLevel(coverage,uv,0);
+    } else {
+        // At a tiny window, use the nearest cell rather than lose RF video.
+        ink=overlay.Load(int3(int2(p),0));
+    }
+    // Map the viewport to the reference scanout before selecting A or B.
+    // The captured road uses two horizontal mappings: the bypass samples
+    // at 9/8 source pixels per scanout pixel, and the expanded road at
+    // half that rate. The origins and line offsets are registration values
+    // for this capture, including the distinct fixed rear-view alignment.
+    static const float road_bypass_scale = 1.125;
+    static const float road_expanded_scale = 0.5625;
+    static const float pan_to_source_pixels = 1.125;
+    static const float expanded_source_origin = 514.75;
+    static const float bypass_origin_correction = 49.75;
+    int2 n=int2((2*uint2(position)+1)*uint2(624,480)/(2*uint2(geometry.xy)))+int2(60,32);
+    uint parity=n.y&1;
+    float3 background=0;
+    if(rf_field[parity]>0.5) {
+        static const int road_end_line = 362, captured_width = 720;
+        static const int expanded_line_offset = 10, bypass_line_offset = 12;
+        bool expand=n.y<road_end_line && rf_pan[parity+2]>0.5;
+        float x=expand ? n.x*road_expanded_scale+expanded_source_origin-rf_pan[parity]*pan_to_source_pixels
+                       : n.x*road_bypass_scale-bypass_origin_correction;
+        if(x>=0 && x<captured_width) {
+            int3 address=int3(int(floor(x)),n.y+(expand?expanded_line_offset:bypass_line_offset),0);
+            background=(parity==0?disc.Load(address):rf_other.Load(address)).rgb;
+            float gain=rf_gain[parity];
+            if(gain<1) {
+                float3 linear_rgb=lerp(background/12.92,pow((background+0.055)/1.055,2.4),
+                                   step(0.04045,background))*gain;
+                background=lerp(linear_rgb*12.92,1.055*pow(linear_rgb,1.0/2.4)-0.055,step(0.0031308,linear_rgb));
+            }
+        }
+    }
+    return float4(frame.rgb+(ink.rgb+background*(1-ink.a))*(1-frame.a),1);
+}
 )";
 struct WindowHandle {
     HANDLE value = nullptr;
@@ -148,7 +228,7 @@ struct Renderer {
     using Stats = Presenter::Stats;
 #endif
     explicit Renderer(HWND window,sr::VideoFilter filter);
-    bool present(const std::vector<std::uint32_t>& pixels,const sr::DisplayLayers* layers=nullptr);
+    bool present(const std::vector<std::uint32_t>& pixels,const sr::DisplayLayers* layers=nullptr,std::uint64_t field=0);
 #if SR_DIAGNOSTICS
     Stats stats() const;
 #endif
@@ -165,7 +245,7 @@ struct Renderer {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11SamplerState> sampler;
-    ComPtr<ID3D11PixelShader> layered_ps,direct_ps,vertical_ps,bilinear_ps;
+    ComPtr<ID3D11PixelShader> layered_ps,direct_ps,vertical_ps,bilinear_ps,rf_ps;
     ComPtr<ID3D11Texture2D> overlay_upload,bezel_upload;
     ComPtr<ID3D11ShaderResourceView> overlay_source,bezel_source;
     ComPtr<ID3D11SamplerState> coverage_sampler;
@@ -178,6 +258,35 @@ struct Renderer {
     ComPtr<ID3D11RenderTargetView> vertical_target;
     std::shared_ptr<const std::vector<std::uint32_t>> vertical_picture;
     unsigned vertical_height=0;
+    struct RfTexture {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> view;
+        std::shared_ptr<const std::vector<std::uint32_t>> picture;
+        ID3D11ShaderResourceView* stage(Renderer& owner,
+            const std::shared_ptr<const std::vector<std::uint32_t>>& pixels) {
+            if(!pixels)return nullptr;
+            constexpr unsigned width=720,height=524;
+            if(pixels->size()!=width*height)throw std::runtime_error("Invalid RF source dimensions");
+            if(!texture) {
+                D3D11_TEXTURE2D_DESC desc{};
+                owner.upload->GetDesc(&desc);desc.Width=width;desc.Height=height;
+                check(owner.device->CreateTexture2D(&desc,nullptr,&texture));
+                check(owner.device->CreateShaderResourceView(texture.Get(),nullptr,&view));
+            }
+            if(picture!=pixels) {
+                D3D11_MAPPED_SUBRESOURCE map{};
+                check(owner.context->Map(texture.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&map));
+                for(unsigned y=0;y<height;++y)
+                    std::memcpy(static_cast<unsigned char*>(map.pData)+y*map.RowPitch,
+                                pixels->data()+y*width,width*4);
+                owner.context->Unmap(texture.Get(),0);
+                picture=pixels;
+            }
+            return view.Get();
+        }
+    };
+    std::array<RfTexture,2> rf_textures;
+    const bool curved_bezel=std::getenv("SR_EXPERIMENT_RF_BEZEL_ARC")!=nullptr;
     bool separable_disc=true;
     sr::VideoFilter video_filter=sr::VideoFilter::cubic;
     std::uint64_t vertical_passes=0;
@@ -194,7 +303,8 @@ struct Renderer {
     SR_DIAGNOSTIC(std::wstring adapter_name;)
     void draw(const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h, ID3D11RenderTargetView *rt,
               unsigned image_width=640,unsigned image_height=480,const sr::DisplayLayers* layers=nullptr) {
-        if(image_width!=upload_width || image_height!=upload_height) {
+        const bool rf=layers && layers->rf_pair.has_value();
+        if(!rf && (image_width!=upload_width || image_height!=upload_height)) {
             // Only the graphics owner recreates resources. A queued field is
             // immutable, so resize never reads producer-owned game state.
             ID3D11ShaderResourceView* unbound=nullptr;
@@ -208,12 +318,14 @@ struct Renderer {
             upload=std::move(replacement);source=std::move(replacement_source);
             upload_width=image_width;upload_height=image_height;
         }
+        if(!rf) {
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(upload.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &data));
         for (unsigned y = 0; y < image_height; ++y)
             memcpy(static_cast<unsigned char *>(data.pData) + y * data.RowPitch, pixels.data() + y * image_width,
                    image_width * 4);
         context->Unmap(upload.Get(), 0);
+        }
         const auto area=sr::display_viewport(w,h);
         constexpr float black[4]={0,0,0,1};
         context->ClearRenderTargetView(rt,black);
@@ -229,7 +341,7 @@ struct Renderer {
         context->PSSetShaderResources(0, 1, &image);
         context->PSSetSamplers(0, 1, &filter);
         if(layers) {
-            const bool sample_disc=video_filter!=sr::VideoFilter::none && layers->disc_source;
+            const bool sample_disc=!rf && video_filter!=sr::VideoFilter::none && layers->disc_source;
             if(sample_disc) {
                 if(layers->disc_source->size()!=760*488)throw std::runtime_error("Invalid experimental source picture");
                 if(!disc_upload) {
@@ -245,7 +357,7 @@ struct Renderer {
                     context->Unmap(disc_upload.Get(),0);uploaded_disc=layers->disc_source;
                 }
             }
-            if(video_filter==sr::VideoFilter::cubic && separable_disc && layers->disc_source && (vertical_picture!=layers->disc_source || vertical_height!=area.height)) {
+            if(sample_disc && video_filter==sr::VideoFilter::cubic && separable_disc && layers->disc_source && (vertical_picture!=layers->disc_source || vertical_height!=area.height)) {
                 // The graphics owner alone creates and fills the cache. Keep
                 // signed cubic values in FP32 and defer the original 2D range
                 // clamp until horizontal interpolation. A pan reuses this pass.
@@ -261,7 +373,7 @@ struct Renderer {
                     check(device->CreateRenderTargetView(replacement.Get(),nullptr,&output));
                     vertical_texture=std::move(replacement);vertical_source=std::move(view);vertical_target=std::move(output);
                 }
-                const float constants[12]={760.f,float(area.height),0,0};
+                const float constants[24]={760.f,float(area.height),0,0};
                 context->UpdateSubresource(display_constants.Get(),0,nullptr,constants,0,0);
                 auto cb=display_constants.Get();context->PSSetConstantBuffers(0,1,&cb);
                 auto input=disc_view.Get();context->PSSetShaderResources(3,1,&input);
@@ -297,9 +409,18 @@ struct Renderer {
                 context->UpdateSubresource(bezel_upload.Get(),0,nullptr,bezel_cache.pixels().data(),area.width*4,0);
                 uploaded_bezel_revision=bezel_cache.revision();
             }
-            const float constants[12]={float(area.width),float(area.height),float(area.x),float(area.y),
-                                      layers->hide_bezel || !have_bezel?1.f:0.f,sample_disc?1.f:0.f,layers->disc_full_gpu?1.f:0.f,0,
+            float constants[24]={float(area.width),float(area.height),float(area.x),float(area.y),
+                                      layers->hide_bezel || !have_bezel?1.f:0.f,sample_disc?1.f:0.f,layers->disc_full_gpu?1.f:0.f,curved_bezel && rf?1.f:0.f,
                                       float(layers->disc_displacement),layers->disc_expanded?2.f:1.f,0,0};
+            if(rf) {
+                for(unsigned i=0;i<2;++i) {
+                    const auto& f=layers->rf_pair->field[i];
+                    constants[12+i]=float(f.pan);
+                    constants[14+i]=f.expand?1.f:0.f;
+                    constants[16+i]=f.video_enabled?1.f:0.f;
+                    constants[20+i]=layers->rf_light_gain[i];
+                }
+            }
             context->UpdateSubresource(display_constants.Get(),0,nullptr,constants,0,0);
             auto buffer=display_constants.Get();context->PSSetConstantBuffers(0,1,&buffer);
             ID3D11ShaderResourceView* sources[]={overlay_source.Get(),bezel_source.Get()};
@@ -309,7 +430,15 @@ struct Renderer {
             auto vertical_resource=layers->disc_source && video_filter==sr::VideoFilter::cubic && separable_disc?vertical_source.Get():nullptr;
             context->PSSetShaderResources(4,1,&vertical_resource);
             auto linear=coverage_sampler.Get();context->PSSetSamplers(1,1,&linear);
-            context->PSSetShader(video_filter==sr::VideoFilter::bilinear || video_filter==sr::VideoFilter::none?bilinear_ps.Get():separable_disc?layered_ps.Get():direct_ps.Get(),nullptr,0);
+            if(rf) {
+                const auto& a=layers->rf_rolling?layers->rf_rolling_sources[0]:layers->disc_source;
+                const auto& b=layers->rf_rolling?layers->rf_rolling_sources[1]:layers->disc_source;
+                auto* first=rf_textures[0].stage(*this,a);
+                auto* second=(a==b)?first:rf_textures[1].stage(*this,b);
+                context->PSSetShaderResources(3,1,&first);
+                context->PSSetShaderResources(5,1,&second);
+                context->PSSetShader(rf_ps.Get(),nullptr,0);
+            } else context->PSSetShader(video_filter==sr::VideoFilter::bilinear || video_filter==sr::VideoFilter::none?bilinear_ps.Get():separable_disc?layered_ps.Get():direct_ps.Get(),nullptr,0);
         }
         SR_DIAGNOSTIC(if(probe_begin)context->End(probe_begin);)
         context->Draw(3, 0);
@@ -385,6 +514,8 @@ Renderer::Renderer(HWND window,sr::VideoFilter filter) : window(window),video_fi
     check(p->device->CreateSamplerState(&sample, &p->sampler));
     sample.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
     check(device->CreateSamplerState(&sample,&coverage_sampler));
+    auto rf=shader(shaders,"rf_display","ps_4_0");
+    check(device->CreatePixelShader(rf->GetBufferPointer(),rf->GetBufferSize(),nullptr,&rf_ps));
     auto layered=shader(shaders,"layered","ps_4_0");
     check(device->CreatePixelShader(layered->GetBufferPointer(),layered->GetBufferSize(),nullptr,&layered_ps));
     auto direct=shader(shaders,"layered_direct","ps_4_0"),vertical=shader(shaders,"vertical_cubic","ps_4_0");
@@ -398,10 +529,17 @@ Renderer::Renderer(HWND window,sr::VideoFilter filter) : window(window),video_fi
     texture.Width=640;texture.Height=480;texture.Usage=D3D11_USAGE_DEFAULT;texture.CPUAccessFlags=0;
     check(device->CreateTexture2D(&texture,nullptr,&bezel_upload));
     check(device->CreateShaderResourceView(bezel_upload.Get(),nullptr,&bezel_source));
-    D3D11_BUFFER_DESC constants{};constants.ByteWidth=48;constants.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+    D3D11_BUFFER_DESC constants{};constants.ByteWidth=96;constants.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
     check(device->CreateBuffer(&constants,nullptr,&display_constants));
 }
-bool Renderer::present(const std::vector<std::uint32_t> &pixels,const sr::DisplayLayers* layers) {
+bool Renderer::present(const std::vector<std::uint32_t> &pixels,const sr::DisplayLayers* layers,std::uint64_t field) {
+#ifdef SR_RF_VALIDATION
+    const bool capture=layers && layers->rf_pair && std::getenv("SR_RF_VALIDATION_CAPTURE") &&
+        (field==8337 || field==10480 || field==10481 || field==10517 || field==10518);
+#else
+    constexpr bool capture=false;
+    (void)field;
+#endif
     auto p = this;
     if (!layers && pixels.size() != 640 * 480)
         throw std::runtime_error("Invalid presentation image size");
@@ -411,7 +549,7 @@ bool Renderer::present(const std::vector<std::uint32_t> &pixels,const sr::Displa
     unsigned width = client.right, height = client.bottom;
     if (!width || !height)
         return false;
-    if (p->occluded) {
+    if (p->occluded && !capture) {
         auto hr = p->swap->Present(0, DXGI_PRESENT_TEST);
         if (hr == DXGI_STATUS_OCCLUDED)
             return false;
@@ -422,13 +560,31 @@ bool Renderer::present(const std::vector<std::uint32_t> &pixels,const sr::Displa
     if(layers) {
         const auto area=sr::display_viewport(width,height);
         if(!area.width || !area.height)return false;
-        if(area.width>=320 && area.height>=260)
+        if(layers->rf_pair || (area.width>=320 && area.height>=260))
             p->draw(layers->background,width,height,p->target.Get(),640,480,layers);
         else {
             compositor.compose(*layers,area.width,area.height,composed);
             p->draw(composed,width,height,p->target.Get(),area.width,area.height);
         }
     } else p->draw(pixels, width, height, p->target.Get());
+#ifdef SR_RF_VALIDATION
+    if(capture) {
+        ComPtr<ID3D11Texture2D> back, stage;
+        check(p->swap->GetBuffer(0,IID_PPV_ARGS(&back)));
+        D3D11_TEXTURE2D_DESC desc{};back->GetDesc(&desc);
+        desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        desc.MiscFlags=0;
+        check(p->device->CreateTexture2D(&desc,nullptr,&stage));
+        p->context->CopyResource(stage.Get(),back.Get());
+        D3D11_MAPPED_SUBRESOURCE data{};
+        check(p->context->Map(stage.Get(),0,D3D11_MAP_READ,0,&data));
+        std::ofstream out("native-"+std::to_string(field)+".argb",std::ios::binary);
+        for(unsigned y=0;y<height;++y)
+            out.write(static_cast<const char*>(data.pData)+y*data.RowPitch,width*4);
+        p->context->Unmap(stage.Get(),0);
+        if(!out)throw std::runtime_error("Cannot save native GPU readback");
+    }
+#endif
     auto hr = p->swap->Present(1, 0);
     p->occluded = hr == DXGI_STATUS_OCCLUDED;
     check(hr);
@@ -696,7 +852,7 @@ struct Presenter::Impl {
                 record.begin_qpc = qpc_now();
 
 #endif
-                const bool visible = renderer.present(active.pixels,active.layers.get());
+                const bool visible = renderer.present(active.pixels,active.layers.get(),active.field);
                 available = !visible;
 
 #if SR_DIAGNOSTICS

@@ -14,7 +14,7 @@ std::array<std::uint8_t,32> field_digest(const PreparedField& field) {
     StateArchive a(std::move(storage));
     // StateArchive's saving interface does not modify values.
     auto request=field.request;
-    auto& effects=const_cast<std::vector<std::array<float,2>>&>(field.effects);
+    auto& effects=const_cast<std::vector<sr::EffectsSample>&>(field.effects);
     a(request.frame,request.step,request.displacement,request.expanded,
       request.redraw,request.seek,request.transport_enabled,effects,pixels);
     storage=a.take();

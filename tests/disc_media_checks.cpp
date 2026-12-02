@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
                 if (index % 2 && whole_offset != whole_frame.size())
                     throw std::runtime_error("Two fields must exhaust exactly one source-frame block");
             }
-            std::vector<std::array<float, 2>> effects(count, {.125f, -.0625f});
+            std::vector<sr::EffectsSample> effects(count, {.125f,.125f,-.0625f,-.0625f});
             auto mixed = wet.audio(request.frame, request.step, false, effects, field);
             for (size_t n = 0; n < plain.size(); ++n)
                 if (mixed[n] != std::clamp(int(plain[n]) + 1024, -32768, 32767))
@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
         for(unsigned field=1;field<=30;++field) {
             const auto target=((std::uint64_t(field)*400400)/12)*48000/2000000;
             const auto count=unsigned(target-completed);completed=target;
-            std::vector<std::array<float,2>> effects(count,{.125f,-.0625f});
+            std::vector<sr::EffectsSample> effects(count,{.125f,.125f,-.0625f,-.0625f});
             auto mixed=physical.audio(3939,0,false,effects,{true,false,false,count});
             if(mixed.size()!=count*2 || !std::all_of(mixed.begin(),mixed.end(),[](short x){return x==1024;}))
                 throw std::runtime_error("Physical-field media/effects integration interval mismatch");
@@ -128,17 +128,17 @@ int main(int argc, char **argv) {
             const sr::DiscAudioField field{true,request.gate,request.seek,801};
             const auto plain=stereo_dry.audio(request.frame,request.step,false,{},field);
             const auto clean=quad_dry.audio(request.frame,request.step,false,{},field);
-            std::vector<std::array<float,2>> effects(801);
+            std::vector<sr::EffectsSample> effects(801);
             for (unsigned n=0;n<801;++n)
-                effects[n] = n<200 ? std::array<float,2>{0,.125f} :
-                    n<400 ? std::array<float,2>{.125f,0} : std::array<float,2>{2,-2};
+                effects[n] = n<200 ? sr::EffectsSample{0,.125f,-.0625f,0} :
+                    n<400 ? sr::EffectsSample{.125f,0,0,.0625f} : sr::EffectsSample{2,-2,-2,2};
             const auto mixed=quad.audio(request.frame,request.step,true,effects,field);
             if(mixed.size()!=801*4 || quad_capture.samples!=mixed)
                 throw std::runtime_error("Quad block size or device submission mismatch");
             for(unsigned n=0;n<801;++n) for(unsigned c=0;c<4;++c) {
                 if(clean[n*4+c]!=plain[n*2+c%2])
                     throw std::runtime_error("Disc stereo separation or quad duplication changed");
-                const int delta=int(effects[n][c/2]*32768.f);
+                const int delta=int(effects[n][c]*32768.f);
                 if(mixed[n*4+c]!=std::clamp(int(plain[n*2+c%2])+delta,-32768,32767))
                     throw std::runtime_error("Quad front/rear isolation, channel order or clipping mismatch");
             }

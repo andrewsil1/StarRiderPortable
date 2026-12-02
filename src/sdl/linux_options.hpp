@@ -9,7 +9,7 @@
 
 namespace sr::linux_host {
 struct Options {
-    std::filesystem::path assets, nvram;
+    std::filesystem::path assets, nvram, rf_media, rf_replay, rf_metrics, rf_record;
     std::string video_driver="auto", renderer="auto", audio_driver="auto", audio_device;
     int display=0, drm_device=-1, width=640, height=480;
     std::string fullscreen="off", scale="nearest";
@@ -19,6 +19,7 @@ struct Options {
     bool real_time_startup=false, startup_cache=true;
     bool grab_mouse=false, background_input=false, help=false, list_drivers=false;
     bool list_devices=false, test_inputs=false, nvram_explicit=false;
+    unsigned rf_warmup=0;
     unsigned audio_samples=512, audio_queue_ms=64, frames=0;
     float axis_threshold=.35f;
     int mouse_threshold=1;

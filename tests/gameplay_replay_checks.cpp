@@ -19,7 +19,7 @@ sr::Input decode(unsigned mask) {
 }
 struct Frame {
     sr::VideoRequest request;
-    std::vector<std::array<float, 2>> audio;
+    std::vector<sr::EffectsSample> audio;
     std::vector<unsigned char> board, nvram;
 };
 void check(bool condition, const char* message) {

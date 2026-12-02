@@ -1,4 +1,5 @@
 #include "decoder_ffmpeg.hpp"
+#include "disc_audio.hpp"
 #include <array>
 #include <cstring>
 #include <limits>
@@ -88,6 +89,7 @@ struct VideoDecoder::Impl {
     Stream stream;
     SwsContext* scale = nullptr;
     std::vector<std::uint8_t> conversion;
+    int width=0, height=0;
     struct Cached {
         std::int64_t pts=std::numeric_limits<std::int64_t>::min();
         AVFrame* source=av_frame_alloc();
@@ -104,7 +106,14 @@ struct VideoDecoder::Impl {
     const std::vector<std::uint32_t>& image(Cached& cached) {
         if(cached.converted)return cached.pixels;
         const auto* f=cached.source;
-        scale=sws_getCachedContext(scale,760,488,AVPixelFormat(f->format),760,488,
+        // RF bundles store a weave of two chroma grids, not one progressive
+        // chroma grid shared by adjacent raster lines. Process each field
+        // separately and weave the converted lines into the original raster.
+        const bool rf_fields=width==720 && height==524;
+        if(rf_fields && f->format!=AV_PIX_FMT_YUV420P)
+            throw std::runtime_error("RF profile requires woven planar 4:2:0");
+        const int rows=rf_fields ? f->height/2 : f->height;
+        scale=sws_getCachedContext(scale,f->width,rows,AVPixelFormat(f->format),f->width,rows,
                                   AV_PIX_FMT_BGRA,SWS_BILINEAR,nullptr,nullptr,nullptr);
         if(!scale)throw std::runtime_error("Cannot create disc color converter");
         const int colorspace=f->colorspace==AVCOL_SPC_BT709?SWS_CS_ITU709:SWS_CS_ITU601;
@@ -112,24 +121,45 @@ struct VideoDecoder::Impl {
         check(sws_setColorspaceDetails(scale,coefficients,f->color_range==AVCOL_RANGE_JPEG,
                                       coefficients,1,0,1<<16,1<<16),"Configure disc colors");
         std::uint8_t* output[]{conversion.data(),nullptr,nullptr,nullptr};
-        int stride[]{760*4,0,0,0};
-        if(sws_scale(scale,f->data,f->linesize,0,488,output,stride)!=488)
+        int stride[]{f->width*4,0,0,0};
+        if(rf_fields) {
+            stride[0]*=2;
+            for(int parity=0;parity<2;++parity) {
+                const std::uint8_t* input[4]{};
+                int input_stride[4]{};
+                for(int plane=0;plane<3;++plane) {
+                    input[plane]=f->data[plane]+parity*f->linesize[plane];
+                    input_stride[plane]=2*f->linesize[plane];
+                }
+                output[0]=conversion.data()+parity*f->width*4;
+                if(sws_scale(scale,input,input_stride,0,rows,output,stride)!=rows)
+                    throw std::runtime_error("Incomplete RF field color conversion");
+            }
+        } else if(sws_scale(scale,f->data,f->linesize,0,f->height,output,stride)!=f->height) {
             throw std::runtime_error("Incomplete disc color conversion");
-        cached.pixels.resize(760*488);
-        std::memcpy(cached.pixels.data(),conversion.data(),760*488*4);
+        }
+        cached.pixels.resize(std::size_t(f->width)*f->height);
+        std::memcpy(cached.pixels.data(),conversion.data(),cached.pixels.size()*4);
         cached.converted=true;return cached.pixels;
     }
     ~Impl() { sws_freeContext(scale); }
 };
-VideoDecoder::VideoDecoder(const std::filesystem::path& file) : p(std::make_unique<Impl>()) {
+VideoDecoder::VideoDecoder(const std::filesystem::path& file, int width, int height) : p(std::make_unique<Impl>()) {
     p->stream.open(file, AVMEDIA_TYPE_VIDEO);
-    if (p->stream.codec->width != 760 || p->stream.codec->height != 488)
-        throw std::runtime_error("Video must retain the source 760x488 geometry");
+    if (!((width==760 && height==488) || (width==720 && height==524)) ||
+        p->stream.codec->width != width || p->stream.codec->height != height)
+        throw std::runtime_error("Video geometry does not match the selected media profile");
+    p->width=width; p->height=height;
     // Keep SIMD conversion padding outside the image exposed to callers.
-    p->conversion.resize(760*488*4+AV_INPUT_BUFFER_PADDING_SIZE);
+    p->conversion.resize(std::size_t(width)*height*4+AV_INPUT_BUFFER_PADDING_SIZE);
 }
 VideoDecoder::~VideoDecoder() = default;
-void VideoDecoder::seek(std::int64_t target) { p->stream.seek(target, {1,10000000}); p->pts=std::numeric_limits<std::int64_t>::min(); }
+// Seek to a decoder entry point, then let the ordinal reader decode through
+// to the exact requested picture. Container timestamps are not guest fields.
+void VideoDecoder::seek(std::int64_t target) {
+    p->stream.seek(target, {1, media_timestamp_ticks_per_second});
+    p->pts = std::numeric_limits<std::int64_t>::min();
+}
 std::int64_t VideoDecoder::timestamp() const { return p->pts; }
 const std::vector<std::uint32_t>& VideoDecoder::decode(std::int64_t target) {
     if(target<0) throw std::out_of_range("Negative disc video timestamp");
@@ -144,10 +174,14 @@ const std::vector<std::uint32_t>& VideoDecoder::decode(std::int64_t target) {
         if (!p->stream.next()) throw std::runtime_error("End of disc before requested frame");
         const auto* f = p->stream.frame;
         if (f->best_effort_timestamp == AV_NOPTS_VALUE) throw std::runtime_error("Disc video has no timestamp");
-        p->pts=av_rescale_q(f->best_effort_timestamp,p->stream.time_base(),{1,10000000});
-        if (p->pts < target-667334) continue;
-        if (p->pts > target+2) throw std::runtime_error("Decoder frame timestamp differs from index");
-        if (f->width != 760 || f->height != 488) throw std::runtime_error("Disc video geometry changed");
+        p->pts=av_rescale_q(f->best_effort_timestamp,p->stream.time_base(),{1,media_timestamp_ticks_per_second});
+        // Skip leading decode frames well before the target. Allow only
+        // two 100 ns ticks of positive timestamp rounding at the match.
+        constexpr int lead_frame_tolerance_ticks = 667334;
+        constexpr int match_rounding_ticks = 2;
+        if (p->pts < target-lead_frame_tolerance_ticks) continue;
+        if (p->pts > target+match_rounding_ticks) throw std::runtime_error("Decoder frame timestamp differs from index");
+        if (f->width != p->width || f->height != p->height) throw std::runtime_error("Disc video geometry changed");
         auto& cached=p->recent[p->slot%p->recent.size()];
         av_frame_unref(cached.source);
         cached.pts=std::numeric_limits<std::int64_t>::min();cached.converted=false;
@@ -171,7 +205,7 @@ struct AudioDecoder::Impl {
 AudioDecoder::AudioDecoder(const std::filesystem::path& file) : p(std::make_unique<Impl>()) {
     p->stream.open(file,AVMEDIA_TYPE_AUDIO);
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-    check(swr_alloc_set_opts2(&p->resample,&stereo,AV_SAMPLE_FMT_S16,48000,
+    check(swr_alloc_set_opts2(&p->resample,&stereo,AV_SAMPLE_FMT_S16,disc_audio_sample_rate_hz,
         &p->stream.codec->ch_layout,p->stream.codec->sample_fmt,p->stream.codec->sample_rate,0,nullptr), "Configure disc resampler");
     check(swr_init(p->resample), "Open disc resampler");
 }
@@ -180,7 +214,8 @@ void AudioDecoder::seek(std::int64_t sample) {
     // AAC needs an earlier packet to rebuild overlap history. At the beginning
     // of an MP4, that packet can have a negative PTS and carry skip-sample data;
     // seeking to zero would omit it and incorrectly fade in the first block.
-    p->stream.seek(sample-4096,{1,48000});
+    constexpr int decoder_preroll_samples = 4096;
+    p->stream.seek(sample-decoder_preroll_samples,{1,disc_audio_sample_rate_hz});
     swr_close(p->resample); check(swr_init(p->resample), "Reset disc resampler");
     p->next_sample=sample;
 }
@@ -188,7 +223,7 @@ bool AudioDecoder::next(std::vector<short>& stereo,std::int64_t& first_sample) {
     for (;;) {
         const bool decoded = p->stream.next();
         const AVFrame* frame = decoded ? p->stream.frame : nullptr;
-        const auto delay = swr_get_delay(p->resample,48000);
+        const auto delay = swr_get_delay(p->resample,disc_audio_sample_rate_hz);
         if (!decoded && delay == 0) return false;
         const int capacity = swr_get_out_samples(p->resample, decoded ? frame->nb_samples : 0);
         check(capacity,"Size disc resample buffer");
@@ -197,7 +232,8 @@ bool AudioDecoder::next(std::vector<short>& stereo,std::int64_t& first_sample) {
         stereo.resize(std::size_t(capacity)*2+AV_INPUT_BUFFER_PADDING_SIZE/sizeof(short));
         std::uint8_t* output[]{reinterpret_cast<std::uint8_t*>(stereo.data())};
         if (decoded && frame->best_effort_timestamp != AV_NOPTS_VALUE)
-            p->next_sample=av_rescale_q(frame->best_effort_timestamp,p->stream.time_base(),{1,48000})-delay;
+            p->next_sample = av_rescale_q(frame->best_effort_timestamp, p->stream.time_base(),
+                                          {1, disc_audio_sample_rate_hz}) - delay;
         first_sample=p->next_sample;
         const int count=swr_convert(p->resample,output,capacity,
             decoded ? const_cast<const std::uint8_t**>(frame->extended_data) : nullptr,

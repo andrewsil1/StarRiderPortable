@@ -105,23 +105,73 @@ Options parse_options(const std::vector<std::string>& args) {
     return result;
 }
 std::string usage() {
-    return "Usage: starrider [ASSETS | --assets DIRECTORY] [--config FILE] [options]\n"
-        "Windows uses Direct3D 11/WASAPI. Config syntax and input bindings match the SDL host.\n"
-        "Windows defaults: borderless desktop fullscreen, centered 4:3, keyboard-only; NVRAM in the asset directory.\n"
-        "Controllers: --joystick ALIAS=index:N or name:NAME[#N] (WinMM IDs).\n"
-        "Keys: letters/digits, arrows, F1..F24, modifiers, named keys, or vkNN (virtual-key decimal).\n"
-        "--bind ACTION=SOURCE[&SOURCE...] supports key/button/axis/hat and !released conditions.\n"
-        "--steering-axis/--throttle-axis/--drive-axis and calibration use signed 16-bit ranges.\n"
-        "--nvram FILE --no-save[=on|off] --no-audio[=on|off] --no-bezel[=on|off]\n"
-        "--startup-cache[=on|off] Restore cached success milestone (default on).\n"
-        "--real-time-startup[=on|off] Pace startup at emulated speed (default off).\n"
-        "--fullscreen off|desktop (default desktop); off enables a resizable window.\n"
-        "--video-filter auto|cubic|bilinear|none (auto uses cubic on Windows).\n"
-        "--frames N --size WIDTHxHEIGHT --background-input[=on|off] --test-inputs --list-devices\n"
-        "--config FILE --no-config --help; CLI overrides config, booleans accept =on|off.\n"
+    return R"(Usage: starrider [ASSETS | --assets DIRECTORY] [options]
+Windows: Direct3D 11 / WASAPI. CLI overrides config; switches accept =on|off.
+Help and configuration:
+  --help, -h, /?             Print options and exit immediately, ignoring config/other arguments
+  --config FILE             Read KEY = VALUE (default ./starrider.conf)
+  --no-config               Skip config; last file-selection control wins
+  --assets DIRECTORY        Game data; also accepted as positional ASSETS
+Indexed LaserDisc media:
+  --rf-media FILE --no-save Play indexed 720x524 MP4
+  --rf-record FILE          Record control inputs from a cold start
+
+State and startup:
+  --nvram FILE              Save file (default ASSETS/NVRAM-modern.bin)
+  --no-save                 Suppress NVRAM writes (default off)
+  --startup-cache[=on|off]   Restore cached startup milestone (default on)
+  --real-time-startup        Pace startup at emulated speed (default off)
+Display and audio:
+  --fullscreen off|desktop  Default desktop; off uses a resizable window
+  --size WIDTHxHEIGHT       Window client size (default 640x480)
+  --video-filter auto|cubic|bilinear|none  Disc sampling (auto uses cubic)
+  --no-audio                Silent host output (default off)
+  --no-bezel                Hide bezel (default off; F1 toggles at runtime)
+Controls:
+  --joystick ALIAS=SELECTOR Repeatable: auto, none, index:N, name:NAME[#N]
+  --bind ACTION=SOURCE[&SOURCE...]  Repeat for alternatives; ! requires release
+                            Sources: key:NAME, button:ALIAS:N, axis:ALIAS:N:neg|pos,
+                            hat:ALIAS:0:up|down|left|right, mouse:N,
+                            mouse-x:neg|pos, mouse-y:neg|pos, none
+                            Actions: left/right/up/down/turbo/start1/start2/coin/
+                            test/advance/reset/quit/bezel
+  --steering-axis ALIAS:N|none  Default none (keyboard); axes N=0..5
+  --steering-calibration MIN:CENTER:MAX  Default -32768:0:32767
+  --steering-invert         Reverse absolute steering (default off)
+  --steering-deadzone N     Fraction 0 <= N < 1 (default 0)
+  --throttle-axis ALIAS:N|none  Separate pedal (default none)
+  --throttle-calibration RELEASED:FULL  Default -32768:32767
+  --drive-axis auto|ALIAS:N|none  Combined throttle/brake (default none)
+  --drive-calibration FORWARD:CENTER:BACK  Default -32768:0:32767
+  --brake-threshold N       Backward travel fraction (default 0.35)
+  --axis-threshold N        Digital direction fraction (default 0.35)
+  --mouse-threshold N       Movement per sample (default 1)
+  --background-input       Allow unfocused controls (default off)
+Inspection and run limits:
+  --frames N                Exit after N fields/input samples (0 = unlimited)
+  --list-drivers            List host adapters and exit
+  --list-devices            List WinMM controllers and exit
+  --test-inputs             Inspect controls without game assets
+Full reference: docs/OPTIONS.md; templates: starrider-windows.conf.
+)"
 #if SR_DIAGNOSTICS
-        "Debug diagnostic CLI modes are also config keys (e.g. headless = 15000).\n"
+    R"(Debug only (select one mode; also available as config keys):
+  --presentation-check      Synthetic D3D readback (no assets required)
+  --geometry-check DIR      Export transform geometry images
+  --disc-data FILE           Use captured decoded disc packets
+  --scripted-check [N]       Scripted gameplay check (default 15000)
+  --headless [N]             Neutral-input steps (default 15000)
+  --trace FILE.csv           Scripted state/command trace
+  --preview FILE.ppm         Scripted final composite
+  --text-check DIR           Scripted overlay snapshots
+  --playback-check FILE.csv  Bounded playback audit
+  --playback-quiet FILE.json Quieter bounded playback audit
+  --scene-check DIR          Decode fixed scene/seek frames
+  --media-check              Validate media seeks/audio
+  --no-inhibition            Permissive sync timing comparison
+  --start-field N | --recorded-inputs FILE  Playback supplements (choose one)
+)"
 #endif
-        ;
+    ;
 }
 }

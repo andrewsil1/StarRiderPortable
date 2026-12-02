@@ -2,10 +2,21 @@
 #include "overlay_snapshot.hpp"
 #include "bezel.hpp"
 #include <memory>
+#include <optional>
 
 namespace sr {
 // Immutable presentation payload: device owners compose after their final
 // viewport size is known, including resize after producer submission.
+struct RfDisplayField {
+    unsigned pan=0;
+    bool expand=false;
+    bool video_enabled=false;
+};
+struct RfDisplayPair {
+    // Index by source line parity. Neither field may borrow pan or enable
+    // values by querying a CPU that has already started the next field.
+    std::array<RfDisplayField,2> field{};
+};
 struct DisplayLayers {
     std::vector<std::uint32_t> background;
     OverlaySnapshot overlay;
@@ -18,7 +29,15 @@ struct DisplayLayers {
     int disc_displacement=0;
     bool disc_expanded=false;
     bool disc_full_gpu=false;
+    std::optional<RfDisplayPair> rf_pair;
+    // Experimental rolling presentation: each parity keeps its own picture
+    // and geometry. Null means that parity has no valid video to present.
+    std::array<std::shared_ptr<const std::vector<std::uint32_t>>,2> rf_rolling_sources{};
+    std::array<float,2> rf_light_gain{1.f,1.f};
+    bool rf_rolling=false;
 };
+// The CPU compositor is a fallback and test reference. Hardware hosts
+// normally keep the layers separate until the final viewport is known.
 class DisplayCompositor {
     detail::CoverageOverlay coverage;
     BezelCache bezel;

@@ -17,6 +17,8 @@ The Windows process requests per-monitor-v2 DPI awareness and handles
 
 ## Disc video sampling
 
+### Filter selection
+
 `--video-filter auto|cubic|bilinear|none` (config `video-filter`) selects disc
 resampling independently of VGG coverage and bezel filtering. Auto is cached
 full cubic on Windows/x86 Linux and bilinear on ARM Linux. Both direct-source

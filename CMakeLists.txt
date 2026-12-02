@@ -194,7 +194,7 @@ target_link_libraries(overlay_snapshot_checks PRIVATE starrider_core Threads::Th
 if(STARRIDER_ASSETS)
  add_test(NAME overlay_snapshot COMMAND overlay_snapshot_checks "${STARRIDER_ASSETS}")
 endif()
-add_library(starrider_media src/shared/media.cpp src/shared/decoder_ffmpeg.cpp)
+add_library(starrider_media src/shared/media.cpp src/shared/decoder_ffmpeg.cpp src/shared/rf_bundle.cpp src/shared/rf_indexed.cpp)
 target_link_libraries(starrider_media PUBLIC starrider_build_config PRIVATE FFmpeg::FFmpeg Threads::Threads)
 add_executable(video_prefetch_checks tests/video_prefetch_checks.cpp)
 target_link_libraries(video_prefetch_checks PRIVATE starrider_media)

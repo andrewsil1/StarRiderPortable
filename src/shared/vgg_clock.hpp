@@ -5,7 +5,13 @@ namespace sr {
 // VGG sheet 3, U115: pin 8=NAND(CLOCK INHIBIT,STOP TIME), then
 // pin 6=NAND(12 MHz,pin 8). Pin 6 clocks U101 and U116's 6 MHz divider.
 // All parameters are electrical levels; names do not imply active polarity.
+// The PROM is a lookup table that acts like a state machine. Four bits of
+// the last latched output and the divider bit select the next entry. The
+// external gate can hold that latch (and thus E) without stopping 12 MHz.
 class VggClockSequencer {
+    static constexpr unsigned feedback_bits = 0x0f;
+    static constexpr unsigned divider_address_bit = 0x10;
+    static constexpr unsigned e_output_bit = 0x01;
     std::array<std::uint8_t,32> prom;
     std::uint8_t output=0;
     bool six=false, clock=true;
@@ -26,14 +32,14 @@ public:
         if(rise) {
             // U101 and U116 sample simultaneously. The PROM sees the OLD
             // latched feedback and OLD A4 divider level on this clock edge.
-            output=prom[(output&15)|(six?16:0)];
+            output=prom[(output&feedback_bits)|(six?divider_address_bit:0)];
             six=!six;++clocks;
         }
         clock=next;
         return {rise,before,output};
     }
     std::uint8_t outputs() const {return output;}
-    bool e() const {return output&1;}
+    bool e() const {return output&e_output_bit;}
     bool divider6() const {return six;}
     bool latch_clock() const {return clock;}
     std::uint64_t latch_edges() const {return clocks;}

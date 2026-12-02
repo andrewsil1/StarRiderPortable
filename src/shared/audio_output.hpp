@@ -1,4 +1,6 @@
 #pragma once
+// Guest mixing ends at this interface. Queueing and draining belong to the
+// platform audio clock, not to the ROM or the LaserDisc transport.
 #include "build_config.hpp"
 #include <cstdint>
 #include <memory>

@@ -5,9 +5,14 @@ param(
     [switch]$EnableIPO = $true,
     [switch]$GpuSplit,
     [string]$FFmpegRoot = $env:FFMPEG_ROOT,
-    [string]$AssetDirectory = ''
+    [string]$AssetDirectory = '',
+    [ValidateRange(1, 2147483647)]
+    [int]$Jobs = [Math]::Min(4, [Environment]::ProcessorCount)
 )
 $ErrorActionPreference = 'Stop'
+if (!$PSBoundParameters.ContainsKey('Jobs') -and $env:CMAKE_BUILD_PARALLEL_LEVEL) {
+    $Jobs = $env:CMAKE_BUILD_PARALLEL_LEVEL
+}
 $projectRoot = $PSScriptRoot
 $sourceRoot = $projectRoot
 $buildRoot = Join-Path $projectRoot $(if ($GpuSplit) { 'build-gpu-experiment' } else { 'build' })
@@ -42,10 +47,10 @@ if ($FFmpegRoot) {
     & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)" "-DSTARRIDER_GPU_SPLIT=$($GpuSplit.IsPresent)"
 }
 if ($LASTEXITCODE) { throw 'CMake configuration failed' }
-& $cmake --build $buildRoot --config $Configuration
+& $cmake --build $buildRoot --parallel $Jobs --config $Configuration
 if ($LASTEXITCODE) { throw 'Build failed' }
 if ($Configuration -eq 'Debug') {
-    & $cmake --build $buildRoot --config Debug --target starrider_diagnostics
+    & $cmake --build $buildRoot --parallel $Jobs --config Debug --target starrider_diagnostics
     if ($LASTEXITCODE) { throw 'Debug diagnostics build failed' }
 }
 if (!$SkipTests) {

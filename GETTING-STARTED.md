@@ -11,45 +11,24 @@ Build **Release** for normal play. The build uses the vendored MAME CPU backend.
 - [Control mapping reference](#control-mapping-reference)
 - [Development and alternate code paths](#development-and-alternate-code-paths)
 
+The standalone build scripts default to up to four parallel jobs, limited by the available logical processors. Use `-Jobs N` on Windows or `--jobs N` on Linux and Batocera to set the limit explicitly.
+
 ## Windows
 
 ### 1. Acquire and place assets
 
-Obtain your own Star Rider ROMs and original `StarRider_Xvid.avi` laserdisc
-capture. These are not included in the clone;
-this repository provides no asset downloader. Copy the supplied original
+Obtain your own Star Rider ROMs and a complete verified standalone playback
+bundle. Neither is included in the clone. Copy the supplied original
 `artwork/frontal-hd.bmp` into the asset directory's `frontal/` folder.
-Windows builds and Linux installation supply this default if no HD bezel
-is already present. See [artwork provenance](artwork/PROVENANCE.md).
-The supported input is the
-760x488, 30000/1001-fps capture with 31,961 decoded frames. Preserve the
-original emulator's asset names and directory layout; see the
+Windows builds and Linux installation supply this default if no HD bezel is
+already present. See [artwork provenance](artwork/PROVENANCE.md) and the
 [asset checklist](#asset-checklist).
 
-Use an external directory such as `C:/games/starrider-assets`. Install
-Python 3.11+ and FFmpeg/ffprobe
-command-line programs on PATH, with libx264/AAC encoding and the filters
-listed in the [media preparation instructions](docs/VIDEO-CLEANUP.md).
-Prepare the video once into a fresh staging directory, while the game is closed.
-Keep staging separate from an existing installation.
-The single command generates the reference, final MP4 and matching sidecars:
-
-```powershell
-New-Item -ItemType Directory -Force C:/games/starrider-staging/video | Out-Null
-python -m pip install -r tools/requirements-video-cleanup.txt
-python tools/prepare_pattern_video.py D:/captures/StarRider_Xvid.avi C:/games/starrider-staging/video/StarRider_H264.mp4 --work-dir C:/games/starrider-cleanup-work
-if ($LASTEXITCODE -ne 0) { throw 'Final media preparation failed' }
-```
-
-After successful structural verification, copy all five generated files from
-`C:/games/starrider-staging/video/` into the fresh asset directory's `video/`
-folder and review motion in the game. For an update, first retain the previous
-complete bundle for rollback, close the game, then replace the complete bundle
-together. Never mix sidecars from different conversions.
-
-Once the converted, cleaned media and matching sidecars have been verified to
-work in the emulator, the original AVI is no longer needed for play and may be
-removed. Keep it only if you want to regenerate the conversion or sidecars later.
+Use an external directory such as `C:/games/starrider-assets`. Copy the
+verified MP4 and four matching sidecars into the asset directory's `video/`
+folder. Never mix sidecars from different conversions. See
+[media status](docs/PRODUCTION-VIDEO.md#media-preparation) for what is required
+to prepare a new bundle from the corrected AVI.
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
 ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
@@ -104,7 +83,7 @@ On the first launch, startup runs at accelerated speed up to the
 speed up subsequent launches, provided that the cache remains valid.
 
 With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED � PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
+RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
 release it to continue into attract mode. On a cabinet, use its mapped Advance
 control. Exit normally afterward to save the initialized settings; the original
 `NVRAM.BIN` seed is optional.
@@ -118,26 +97,12 @@ Credit requirements depend on the ROM adjustments/NVRAM.
 
 ### 1. Acquire and place assets
 
-Supply the same ROMs, artwork, and capture described in the
+Supply the ROMs, artwork, and complete verified media bundle described in the
 [asset checklist](#asset-checklist). Use an external directory, for example
 `/home/arcade/games/starrider-assets` (replace `arcade` with your user).
-You may copy a complete prepared media bundle from another machine.
-
-To prepare it locally, install Python 3.11+, Python venv support, and
-FFmpeg/ffprobe with the [required encoders and filters](docs/VIDEO-CLEANUP.md), then:
-
-```sh
-python3 -m venv .venv-media
-. .venv-media/bin/activate
-python -m pip install -r tools/requirements-video-cleanup.txt
-mkdir -p /home/arcade/games/starrider-staging/video
-python tools/prepare_pattern_video.py /path/to/StarRider_Xvid.avi /home/arcade/games/starrider-staging/video/StarRider_H264.mp4 --work-dir /home/arcade/games/starrider-cleanup-work
-```
-
-Continue only after conversion succeeds. Copy all five files from staging into
-the asset directory's `video/` folder, then review motion in the game. For
-updates, close the game and retain the previous complete bundle for rollback
-before replacing all five files together.
+Copy all five files into the asset directory's `video/` folder. For updates,
+close the emulator and replace all five files together. See
+[media status](docs/PRODUCTION-VIDEO.md#media-preparation) for conversion limits.
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
 ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
@@ -202,7 +167,7 @@ On the first launch, startup runs at accelerated speed up to the
 speed up subsequent launches, provided that the cache remains valid.
 
 With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED � PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
+RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
 release it to continue into attract mode. On a cabinet, use its mapped Advance
 control. Exit normally afterward to save the initialized settings; the original
 `NVRAM.BIN` seed is optional.
@@ -218,9 +183,8 @@ Performance still depends on the OS, display backend and configuration.
 
 ### 1. Acquire and place assets
 
-Use the same [asset checklist](#asset-checklist). Prepare the media on a desktop
-using either workflow above, then copy the **whole bundle**, ROMs, and artwork
-to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
+Use the same [asset checklist](#asset-checklist). Copy the **whole verified
+standalone bundle**, ROMs, and artwork to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
 `/userdata/starrider-assets` on Batocera. Conversion need not run on the SBC.
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
@@ -237,7 +201,7 @@ On **Pi OS / RetroPie**, install dependencies using the desktop Linux steps,
 then build and test:
 
 ```sh
-bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets --jobs 2
+bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets
 ctest --test-dir build-linux-native -C Release --output-on-failure
 ```
 
@@ -305,7 +269,7 @@ On the first launch, startup runs at accelerated speed up to the
 speed up subsequent launches, provided that the cache remains valid.
 
 With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED � PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
+RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
 release it to continue into attract mode. On a cabinet, use its mapped Advance
 control. Exit normally afterward to save the initialized settings; the original
 `NVRAM.BIN` seed is optional.
@@ -405,6 +369,8 @@ distribution-specific paths and emulator registration.
 
 ## Asset checklist
 
+For the newer indexed MP4, use the [indexed playback instructions](README.md#indexed-laserdisc-media). The MP4 and ROMs are supplied separately; sidecar instructions below apply only to the legacy player.
+
 Keep game data outside the clone. Directory names and ROM filenames are
 case-sensitive on Linux. Extract assets rather than placing a ROM ZIP here.
 
@@ -429,10 +395,9 @@ define the accepted names and sizes. Do not assume another ROM set's filenames
 are interchangeable.
 
 The MP4, `.frames`, and matching `.biphase` are required for ordinary playback.
-Stop on preparation errors. Re-encoding the MP4 requires rerunning
-`prepare_disc_data.py` against the original AVI; sidecars bind to its exact hash.
-The media tool refuses to overwrite existing output: use a fresh destination
-when regenerating. See the [full conversion reference](docs/VIDEO-CLEANUP.md).
+The sidecars are bound to the exact MP4. Do not substitute the MAME CHD or the
+corrected AVI directly. See [media status](docs/PRODUCTION-VIDEO.md#media-preparation)
+before generating a replacement bundle.
 
 ## Control mapping reference
 
@@ -489,14 +454,14 @@ these need not match Linux enumeration. `default=auto` is the built-in alias.
 
 | Action | Keyboard default | SDL joystick default |
 | --- | --- | --- |
-| `left`, `right` | Left, Right (steering ramps) | — |
-| `up`, `down` | Up (throttle ramp), Down (brake) | — |
+| `left`, `right` | Left, Right (steering ramps) | â€” |
+| `up`, `down` | Up (throttle ramp), Down (brake) | â€” |
 | `turbo` | Z | Button 0 |
 | `start1`, `start2`, `coin` | 1, 2, 3 | Buttons 2, 3, 4 |
-| `test` | Q: Auto Up/Manual Down toggle | — |
-| `advance` | W: service advance/entry | — |
-| `reset` | E: high-score reset | — |
-| `quit`, `bezel` | Escape, F1 | — |
+| `test` | Q: Auto Up/Manual Down toggle | â€” |
+| `advance` | W: service advance/entry | â€” |
+| `reset` | E: high-score reset | â€” |
+| `quit`, `bezel` | Escape, F1 | â€” |
 
 **Brake is `down`.** The core applies it to both brake switch bits (`$30` of input port `$C986`).
 

@@ -22,6 +22,22 @@ int main(int argc,char** argv) {
     try {
         using sr::linux_host::parse_options;
         require(argc==4,"Pass SDL, cabinet and Windows config paths");
+        {
+            TemporaryConfig broken;
+            broken.write("not valid config\n");
+            std::filesystem::current_path(broken.directory);
+            for(bool windows:{false,true}) {
+                const auto parse=[&](std::vector<std::string> args) {
+                    return windows?sr::windows_host::parse_options(args).runtime:parse_options(args);
+                };
+                for(const auto* help:{"--help","-h","/?","--help=on"}) {
+                    require(parse({help}).help,"Help bypasses malformed automatic config");
+                    require(parse({"--config","missing.conf","--unknown",help}).help,"Help bypasses missing config and invalid args");
+                    require(parse({help,"--config"}).help,"Help bypasses incomplete arguments");
+                }
+                require(!parse({"--no-config","--test-inputs","--help=off"}).help,"Help off is not an early-exit request");
+            }
+        }
         auto defaults=parse_options({"--config",argv[1],"--test-inputs"});
         require(defaults.width==640 && defaults.height==480,"Default 4:3 window size");
         require(!defaults.prepare_ahead && defaults.worker_affinity,"Linux pipeline defaults");

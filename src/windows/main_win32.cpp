@@ -1,3 +1,6 @@
+// Windows owns the Direct3D window and the WASAPI device. The board worker
+// finishes one guest field at a time, then hands over a snapshot. Windows
+// messages and display pacing never become inputs to the emulated clock.
 #include "core.hpp"
 #include "controls_win32.hpp"
 #include "windows_options.hpp"
@@ -8,6 +11,7 @@
 #include "startup_cache.hpp"
 #include "frame_waiter_win32.hpp"
 #include "media.hpp"
+#include "rf_presentation.hpp"
 #include "presenter_d3d11.hpp"
 #if SR_DIAGNOSTICS
 #include "diagnostics/quiet_playback.hpp"
@@ -124,6 +128,17 @@ int wmain(int argc, wchar_t **argv) {
         std::vector<std::string> arguments;for(int i=1;i<argc;++i)arguments.push_back(narrow(argv[i]));
         const auto settings=sr::windows_host::parse_options(arguments);
         const auto& runtime=settings.runtime;
+        const bool rf=!runtime.rf_media.empty();
+        if(!rf && (!runtime.rf_replay.empty() || !runtime.rf_metrics.empty() || !runtime.rf_record.empty() || runtime.rf_warmup))
+            throw std::invalid_argument("RF replay, warmup and metrics require --rf-media");
+        if(rf && (!runtime.no_save || settings.legacy.size()!=1))
+            throw std::invalid_argument("RF media requires --no-save and normal playback");
+        if(!runtime.rf_record.empty() && (runtime.rf_warmup || !runtime.nvram_explicit ||
+                                         std::filesystem::exists(runtime.nvram)))
+            throw std::invalid_argument("RF recording requires cold NVRAM at a new --nvram path and no warmup");
+        if((runtime.rf_warmup && (runtime.rf_replay.empty() || !runtime.real_time_startup)) ||
+           (!runtime.rf_metrics.empty() && !runtime.frames))
+            throw std::invalid_argument("RF warmup requires replay and real-time startup; metrics require bounded --frames");
         if(runtime.help) {std::cout<<sr::windows_host::usage();return 0;}
         if(runtime.list_drivers) {std::cout<<"Video: Direct3D 11; audio: WASAPI shared quad (Windows speaker conversion); controls: Win32 keyboard/mouse + WinMM joystick\n";return 0;}
         if(runtime.list_devices) {sr::host::Win32Controls::list_devices();return 0;}
@@ -207,7 +222,7 @@ int wmain(int argc, wchar_t **argv) {
 #if !SR_DIAGNOSTICS
         if (argc != 2) throw std::runtime_error("Release accepts only ASSET_DIRECTORY");
 #endif
-        sr::load(assets,runtime.nvram_explicit ? runtime.nvram : std::filesystem::path{});
+        sr::load(assets,rf || runtime.nvram_explicit ? runtime.nvram : std::filesystem::path{});
 
 #if SR_DIAGNOSTICS
         const bool captured_data = argc > 2 && std::wstring(argv[2]) == L"--disc-data";
@@ -332,9 +347,13 @@ int wmain(int argc, wchar_t **argv) {
 
 #endif
         {
+            std::unique_ptr<Media> media_owner;
+            if(rf)media_owner=std::make_unique<Media>(runtime.rf_media,Media::IndexedRf{},4);
+            else media_owner=std::make_unique<Media>(assets / L"video/StarRider_H264.mp4",
+                !runtime.no_audio
+                SR_DIAGNOSTIC(&& !preview && !scenes && !(argc > 2 && std::wstring(argv[2]) == L"--media-check")));
+            auto& media=*media_owner;
 #if SR_DIAGNOSTICS
-            Media media(assets / L"video/StarRider_H264.mp4",
-                        !runtime.no_audio && !preview && !scenes && !(argc > 2 && std::wstring(argv[2]) == L"--media-check"));
             if (scenes) {
                 for (int ordinal :
                      {0,     2,     3,     4,     67,    68,    69,    3838,  3839,  3840,  3938,
@@ -399,7 +418,7 @@ int wmain(int argc, wchar_t **argv) {
                 int effect_steps[] = {0, -1, 1, 4, 2, 0};
                 for (int n = 0; n < 6; ++n) {
                     auto plain = dry.audio(effect_frames[n], effect_steps[n], false);
-                    std::vector<std::array<float, 2>> effects(plain.size() / 2, {.125f, -.0625f});
+                    std::vector<sr::EffectsSample> effects(plain.size() / 2, {.125f,.125f,-.0625f,-.0625f});
                     auto mixed = wet.audio(effect_frames[n], effect_steps[n], false, effects);
                     for (size_t sample = 0; sample < plain.size(); ++sample)
                         if (mixed[sample] != std::clamp(int(plain[sample]) + 1024, -32768, 32767))
@@ -407,8 +426,6 @@ int wmain(int argc, wchar_t **argv) {
                                 "Transport operation changed the independent effects mix");
                 }
             } else
-#else
-            Media media(assets / L"video/StarRider_H264.mp4",!runtime.no_audio);
 #endif
             {
                 sr::SoundBoard sound(assets);
@@ -422,6 +439,8 @@ int wmain(int argc, wchar_t **argv) {
 #if !SR_DIAGNOSTICS
                 sr::use_disc_sync_timing();
 #endif
+                if(rf)sr::load_indexed_rf(media);
+                else {
                 // Decode once during media preparation. Require the matching
                 // sidecar for ordinary playback rather than silently losing
                 // the disc-authored occlusion geometry.
@@ -429,6 +448,7 @@ int wmain(int argc, wchar_t **argv) {
                 if(!legacy_playback && !compatibility_timing && !captured_data)
 #endif
                     sr::load_disc_data(assets / L"video/StarRider_H264.mp4");
+                }
                 sr::connect_sound(&sound);
                 struct DisconnectSound { ~DisconnectSound(){sr::connect_sound(nullptr);} } disconnect_sound;
 
@@ -440,6 +460,21 @@ int wmain(int argc, wchar_t **argv) {
                 }
 
 #endif
+                auto rf_audio=rf && !runtime.no_audio?sr::host::make_audio_output():nullptr;
+                if(rf_audio && rf_audio->channels()!=media.audio_channels())
+                    throw std::runtime_error("RF audio output layout differs from mix");
+                if(rf_audio)std::cout<<"Audio: native WASAPI quad (FL/FR/BL/BR), master 80%\n";
+                const auto rf_replay=sr::read_rf_replay(runtime.rf_replay);
+                for(unsigned field=0;field<runtime.rf_warmup;++field) {
+                    sr::tick(sr::rf_replay_input(rf_replay,field));sr::take_sound_audio();
+                }
+                sr::RfRecorder rf_recording(runtime.rf_record);
+                std::ofstream rf_metrics;
+                if(!runtime.rf_metrics.empty()) {
+                    rf_metrics.open(runtime.rf_metrics);
+                    if(!rf_metrics)throw std::runtime_error("Cannot open RF metrics");
+                    rf_metrics<<"field,picture\n";
+                }
                 WNDCLASS wc{};
                 wc.lpfnWndProc = proc;
                 wc.hInstance = GetModuleHandle(nullptr);
@@ -468,6 +503,7 @@ int wmain(int argc, wchar_t **argv) {
 #if SR_EXPERIMENTAL_GPU_VIDEO
                 SetWindowTextW(window,full_gpu ? L"Star Rider experiment - FULL GPU cubic" : L"Star Rider experiment - LEFT existing / RIGHT GPU cubic");
 #endif
+                if(rf)SetWindowTextW(window,L"Star Rider - Direct3D 11 (RF video)");
                 load_bezel(sr::preferred_bezel_path(assets / L"frontal"));
                 const auto display_bezel=bezel_art.pixels;
                 debug_view=runtime.no_bezel;
@@ -517,6 +553,9 @@ int wmain(int argc, wchar_t **argv) {
                 int tick = 0;
 #endif
                 sr::FieldRenderer renderer;
+                std::optional<sr::RfPresentation> rf_presentation;
+                if(rf)rf_presentation.emplace();
+                sr::RfScannedField scanned_rf;
                 renderer.retain_disc_source(disc_sampling!=sr::DiscSampling::current);
                 sr::Startup startup(runtime.real_time_startup
                     SR_DIAGNOSTIC(|| playback)
@@ -560,6 +599,7 @@ int wmain(int argc, wchar_t **argv) {
 #else
                     (void)field;
 #endif
+                    if(!rf_replay.empty())in=sr::rf_replay_input(rf_replay,unsigned(field)+runtime.rf_warmup);
                     return in;
                 };
                 sr::StartupCache cache(runtime.nvram,runtime.startup_cache && !runtime.real_time_startup && !runtime.no_save
@@ -568,13 +608,16 @@ int wmain(int argc, wchar_t **argv) {
                 sr::FieldWorker worker([&](sr::Input input) {
                     auto prepared=cached_field ? std::move(*cached_field) : sr::prepare_field(input);
                     cached_field.reset();cache.observe(prepared);
+                    if(rf) {
+                        scanned_rf=sr::rf_scanned_field();
+                    }
                     SR_DIAGNOSTIC(prepared.sound_cycles=sound.cycles();)
                     return prepared;
                 });
                 auto pending_input=sample_input(tick);
                 if(pending_input)cached_field=cache.restore();
                 bool pending_debug=debug_view;
-                std::vector<std::array<float,2>> deferred_effects;
+                std::vector<sr::EffectsSample> deferred_effects;
                 if(pending_input)worker.submit(*pending_input);
                 while (pending_input) {
                     const auto in=*pending_input;
@@ -584,6 +627,14 @@ int wmain(int argc, wchar_t **argv) {
                     auto prepared = worker.finish();
                     const auto request = prepared.request;
                     ++tick;
+                    if(rf_recording)rf_recording.append(unsigned(tick-1),sr::rf_input_record(in));
+                    if(rf_metrics.is_open())rf_metrics<<unsigned(tick-1)+runtime.rf_warmup<<','
+                        <<request.frame<<'\n';
+                    auto rf_layers=[&] {
+                        sr::DisplayLayers layers{{},prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height};
+                        rf_presentation->update(layers,media,scanned_rf,request,unsigned(tick-1)+runtime.rf_warmup);
+                        return layers;
+                    };
                     auto submit_next_input=[&] {
                         pending_input=sample_input(tick);
                         pending_debug=debug_view;
@@ -596,9 +647,12 @@ int wmain(int argc, wchar_t **argv) {
                     if(startup.skip_output(prepared.startup_ready)) {
                         const auto now=std::chrono::steady_clock::now();
                         if(request.redraw && startup.sample_video(now)) {
+                            if(rf)video_output.present_layers_at(rf_layers(),now,unsigned(tick-1)+runtime.rf_warmup);
+                            else {
                             if(renderer.needs_background(request))renderer.background(video_host.frame(request.frame),request);
                             video_output.present_layers_at({renderer.background_pixels(),prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height,renderer.disc_source(),request.displacement,request.expanded,full_gpu},
                                                            now,std::uint64_t(tick-1));
+                            }
                         }
                         submit_next_input();
                         continue;
@@ -630,7 +684,9 @@ int wmain(int argc, wchar_t **argv) {
                         // Held disc frames need a new background only when the
                         // expander/pan geometry changes. Game overlays still draw
                         // every refresh, and the bezel remains in the final copy.
-                        if (renderer.needs_background(request)) {
+                        std::optional<sr::DisplayLayers> indexed_layers;
+                        if(rf)indexed_layers=rf_layers();
+                        else if (renderer.needs_background(request)) {
                             const auto &decoded=video_host.frame(request.frame);
                             SR_DIAGNOSTIC(const auto decode_done=std::chrono::steady_clock::now();)
                             renderer.background(decoded, request);
@@ -643,7 +699,7 @@ int wmain(int argc, wchar_t **argv) {
 #endif
                         }
                         SR_DIAGNOSTIC(video_done = std::chrono::steady_clock::now();)
-                        if(request.step) video_host.prefetch_frame(request.frame+request.step);
+                        if(!rf && request.step) video_host.prefetch_frame(request.frame+request.step);
                         SR_DIAGNOSTIC(if(recorded_playback) {
                             renderer.composite(pixels,prepared.overlay);
                             sr::FieldRenderer::cabinet(pixels,bezel_pixels,field_debug,presented);
@@ -675,13 +731,19 @@ int wmain(int argc, wchar_t **argv) {
                         // Present run independently, after this timestamped copy.
                         clock_host.until(deadline);
                         SR_DIAGNOSTIC(paint_begin = std::chrono::steady_clock::now();)
-                        video_output.present_layers_at({renderer.background_pixels(),prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height,renderer.disc_source(),request.displacement,request.expanded,full_gpu},
+                        if(indexed_layers)video_output.present_layers_at(*indexed_layers,deadline,unsigned(tick-1)+runtime.rf_warmup);
+                        else video_output.present_layers_at({renderer.background_pixels(),prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height,renderer.disc_source(),request.displacement,request.expanded,full_gpu},
                                                        deadline,std::uint64_t(tick-1));
                         SR_DIAGNOSTIC(paint_done = std::chrono::steady_clock::now();)
                     }
                     // Release prepared PCM only at the scheduled output boundary.
                     // Back-pressure still waits for device buffer ownership.
-                    audio_host.submit(mixed);
+                    if(rf_audio) {
+                        // Attenuate the final mix, not the individual cabinet lanes.
+                        for(auto& sample:mixed)sample=short(int(sample)*80/100);
+                        rf_audio->submit(mixed);
+                    }
+                    else if(!rf)audio_host.submit(mixed);
 
 #if SR_DIAGNOSTICS
                     auto audio_done = std::chrono::steady_clock::now();
@@ -751,6 +813,7 @@ int wmain(int argc, wchar_t **argv) {
                 worker.stop();
                 const auto workload_done=std::chrono::steady_clock::now();
                 const auto workload_output=media.output_stats();
+                if(rf_audio)rf_audio->drain();
                 media.drain();
                 if(playback && !presenter->drain())throw std::runtime_error("Presentation drain timed out");
                 if(quiet) {
@@ -788,9 +851,16 @@ int wmain(int argc, wchar_t **argv) {
 #else
                 }
                 worker.stop();
+                if(rf_audio)rf_audio->drain();
                 media.drain();
                 if(!runtime.no_save)sr::save(runtime.nvram);
 #endif
+                if(rf && !presenter->drain())throw std::runtime_error("RF presentation drain timed out");
+                rf_recording.finish();
+                if(rf_metrics.is_open()) {
+                    rf_metrics.close();
+                    if(!rf_metrics)throw std::runtime_error("Cannot finish Windows RF metrics");
+                }
                 presenter.reset();
                 sr::connect_sound(nullptr);
             }

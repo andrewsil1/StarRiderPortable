@@ -10,6 +10,8 @@
 
 // Pure scheduling policy. Caller serializes access. Every pixel buffer is
 // allocated once; ownership swaps prevent the consumer seeing a mutable image.
+// This queue bounds the age of host work. Dropping an obsolete snapshot
+// doesn't undo its display-independent CPU, audio or transport work.
 class PresentationMailbox {
   public:
     using Clock = std::chrono::steady_clock;

@@ -67,8 +67,13 @@ void apply_options(Options& options,const std::vector<std::string>& args) {
             if(!flag || (setting!="on" && setting!="off"))throw std::invalid_argument("Invalid boolean switch: "+arg);
             *flag=setting=="on";
         }
-        else if(arg=="--help" || arg=="-h") options.help=true;
+        else if(arg=="--help" || arg=="-h" || arg=="/?") options.help=true;
         else if(arg=="--assets") options.assets=utf8_path(value());
+        else if(arg=="--rf-media") options.rf_media=utf8_path(value());
+        else if(arg=="--rf-replay") options.rf_replay=utf8_path(value());
+        else if(arg=="--rf-record") options.rf_record=utf8_path(value());
+        else if(arg=="--rf-metrics") options.rf_metrics=utf8_path(value());
+        else if(arg=="--rf-warmup") options.rf_warmup=number(value(),0,10000000,arg);
         else if(arg=="--nvram") {options.nvram=utf8_path(value());options.nvram_explicit=true;}
         else if(arg=="--startup-cache") options.startup_cache=true;
         else if(arg=="--real-time-startup") options.real_time_startup=true;
@@ -170,6 +175,11 @@ const std::set<std::string> switches{"startup-cache","real-time-startup","no-sav
 }
 ArgumentLayers read_arguments(const std::vector<std::string>& args) {
     ArgumentLayers layers;
+    // Explicit help is an unconditional inspection request, even with a broken
+    // config or other invalid arguments. Do not touch the filesystem first.
+    if(std::any_of(args.begin(),args.end(),[](const auto& arg) {
+        return arg=="--help" || arg=="-h" || arg=="/?" || arg=="--help=on";
+    })) {layers.cli={"--help"};return layers;}
     std::filesystem::path config="starrider.conf";
     bool explicit_config=false,disabled=false;
     auto& cli=layers.cli;
@@ -268,9 +278,15 @@ Options parse_layers(const ArgumentLayers& layers,Options options,bool require_a
 Options parse_options(const std::vector<std::string>& args) {return parse_layers(read_arguments(args));}
 std::string usage() {
     return R"(Usage: starrider [ASSETS | --assets DIRECTORY] [options]
+
+Help and configuration:
+  --help, -h, /?             Print options and exit immediately (ignores other arguments/config)
+  --assets DIRECTORY         Game assets; also accepted as positional ASSETS
   --config FILE              Read KEY = VALUE settings (default ./starrider.conf)
   --no-config                Skip config loading; CLI settings always override config
                              Boolean switches also accept =on or =off
+
+Display (SDL):
   --video-driver auto|wayland|x11|kmsdrm|...  SDL video backend (auto preserves SDL environment)
                              none: console-only device/input inspection
   --renderer auto|opengles2|opengl|software|...  SDL renderer
@@ -279,16 +295,18 @@ std::string usage() {
   --fullscreen off|desktop|exclusive  (default off)
   --size WIDTHxHEIGHT         Window size, or exclusive fullscreen mode
   --vsync on|off              Default on; emulation keeps 60000/1001 Hz cadence
-  --prepare-ahead=on|off      Preparation worker; one extra field of lookahead (default off)
-  --worker-affinity=on|off    Separate board CPU when 4+ CPUs are allowed (default on)
   --scale nearest|linear      Default nearest; preserve 4:3 display aspect ratio
   --video-filter auto|cubic|bilinear|none  Disc sampling: auto uses cubic on x86, bilinear on ARM
   --integer-scale             Restrict scaling to integer factors
+
+Audio (SDL):
   --audio-driver auto|alsa|pulseaudio|pipewire|...  SDL audio backend
   --audio-device NAME         Exact playback device name from --list-devices
   --audio-buffer-samples N    Device buffer, power of two 128..4096 (default 512)
   --audio-queue-ms N          Bounded producer queue, 20..500 ms (default 64)
   --no-audio                  Decode/mix without opening an audio device
+
+Controls:
   --joystick ALIAS=SELECTOR   Repeatable: auto, none, index:N, guid:GUID[#N],
                              name:NAME[#N], path:/dev/input/by-id/...
   --steering-axis ALIAS:N|none  Absolute 64-position encoder (default default:0)
@@ -301,7 +319,7 @@ std::string usage() {
                              auto uses the steering device's paired axis (0/1, 2/3, ...)
                              Separate --throttle-axis disables automatic combined mode
   --drive-calibration FORWARD:CENTER:BACK  Default -32768:0:32767; reverse for inversion
-  --brake-threshold FRACTION  Backward travel for first brake stage (default 0.35; full at 0.9)
+  --brake-threshold FRACTION  Backward travel for first brake stage (default 0.35; full at max(0.9, threshold))
   --bind ACTION=SOURCE[&SOURCE...]  Repeat for alternative bindings
                              key:NAME, button:ALIAS:N, axis:ALIAS:N:neg|pos,
                              hat:ALIAS:N:up|down|left|right, mouse:N,
@@ -313,16 +331,28 @@ std::string usage() {
   --mouse-threshold N         Relative motion threshold per field (default 1)
   --grab-mouse                Capture relative mouse/spinner movement
   --background-input          Explicitly allow controls without window focus
+
+Indexed LaserDisc media:
+  --rf-media FILE            Indexed 720x524 MP4; requires --no-save and GL/GLES
+  --rf-record FILE           Record control inputs from a cold start
+
+State and startup:
   --nvram FILE               Persistent state (default XDG_STATE_HOME or HOME)
   --no-save                   Do not write NVRAM on exit
   --startup-cache[=on|off]    Restore cached success milestone (default on)
   --real-time-startup[=on|off]  Pace startup at emulated speed (default off)
+
+Scheduling (SDL):
+  --prepare-ahead[=on|off]   Preparation worker, one extra field of lookahead (default off)
+  --worker-affinity[=on|off] Separate board CPU when 4+ CPUs are allowed (default on)
+
+Inspection:
   --no-bezel                  Hide the cabinet bezel (F1 toggles it at runtime)
   --frames N                  Exit after N fields/samples (normal default unlimited)
   --list-drivers              List compiled SDL video/audio/render backends
   --list-devices              List displays, playback devices, joysticks and GUIDs
   --test-inputs               Inspect live bindings without ROMs or media
-  --help
+  Full reference: docs/OPTIONS.md (including config syntax and host differences).
 )"
 #if SR_DIAGNOSTICS
     R"(Debug only:

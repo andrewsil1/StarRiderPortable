@@ -168,11 +168,10 @@ On Windows, supply a shared development SDK with `include`, `lib` and `bin`:
 
 Alternatively set `FFMPEG_ROOT` in the environment or configure CMake with
 `-DFFMPEG_ROOT=...`. CMake copies the SDK's runtime DLLs beside executables.
-Offline media preparation separately needs a command-line FFmpeg build with
-the `libx264` encoder used by the offline media tools.
-The [one-step production cleaner](VIDEO-CLEANUP.md) automatically runs the global
-reference stage and final selective cleanup; Python image-processing packages
-are offline requirements only.
+The emulator uses a verified standalone video bundle; offline conversion
+dependencies are not runtime requirements. See
+[standalone media status](PRODUCTION-VIDEO.md#media-preparation).
+
 The SDK is external to the source distribution. Distributors must include the
 chosen FFmpeg build's licenses and corresponding-source information.
 

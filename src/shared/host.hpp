@@ -1,4 +1,5 @@
 #pragma once
+#include "sound_mix.hpp"
 #include "core.hpp"
 #include "disc_audio.hpp"
 #include "display_layers.hpp"
@@ -25,12 +26,12 @@ struct VideoSource {
 };
 struct FieldAudio {
     virtual ~FieldAudio() = default;
-    // Render/mix one disc interval plus integrated front/rear board effects.
+    // Render/mix one disc interval plus integrated four-channel board effects.
     // Returned PCM is signed 16-bit at 48 kHz in the adapter's fixed layout
     // (stereo, or FL/FR/BL/BR for Windows output). With submit,
     // the adapter must own/copy it until the device completes consumption.
     virtual std::vector<short> audio(int ordinal, int step, bool submit,
-        const std::vector<std::array<float, 2>>& effects,
+        const std::vector<sr::EffectsSample>& effects,
         const DiscAudioField& field) = 0;
     // Preparation may finish before the scheduled device release. Submission
     // retains the same copy/ownership contract as audio(..., true, ...).

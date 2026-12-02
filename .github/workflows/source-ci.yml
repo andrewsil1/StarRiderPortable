@@ -73,10 +73,10 @@ jobs:
         if: runner.os == 'Windows'
         run: cmake -S . -B build-ci -G "Visual Studio 17 2022" -A x64 "-DFFMPEG_ROOT=$env:FFMPEG_ROOT" -DSTARRIDER_ASSETS= -DSTARRIDER_INSTALL_ASSETS= -DSTARRIDER_ENABLE_IPO=ON
       - name: Build
-        run: cmake --build build-ci --config ${{ matrix.configuration }} --parallel 2
+        run: cmake --build build-ci --config ${{ matrix.configuration }} --parallel 4
       - name: Build Debug diagnostics
         if: matrix.configuration == 'Debug'
-        run: cmake --build build-ci --config Debug --target starrider_diagnostics --parallel 2
+        run: cmake --build build-ci --config Debug --target starrider_diagnostics --parallel 4
       - name: Test Linux
         if: runner.os == 'Linux'
         run: ctest --test-dir build-ci -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --timeout 120

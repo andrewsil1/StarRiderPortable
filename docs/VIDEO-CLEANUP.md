@@ -1,5 +1,11 @@
 # Production video cleanup
 
+> **Historical record.** This procedure describes the retired Xvid capture
+> pipeline. Its commands, hashes and validation results are kept as historical
+> evidence; do not use them on the corrected RF-derived AVI. See the
+> [current standalone media status](PRODUCTION-VIDEO.md#media-preparation).
+
+
 Run this offline while the game is closed. Only the original supported AVI is
 needed as a media input; the command generates its own global-cleanup reference.
 Do not convert into an installed asset directory. Use a fresh staged output,

@@ -19,7 +19,7 @@ SSH/SCP setup; this repository does not supply credentials.
 # As root on Batocera, from the extracted source/clone root:
 bash tools/provision_batocera_compiler.sh --base /userdata/system/starrider-native-dev
 export STARRIDER_NATIVE_DEV_ROOT=/userdata/system/starrider-native-dev
-bash tools/build_batocera_native.sh --jobs 2
+bash tools/build_batocera_native.sh
 ```
 
 The provisioner downloads Ubuntu Base 24.04.3 ARM64 from

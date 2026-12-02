@@ -11,6 +11,8 @@ namespace sr {
 // E-cycle model. The Star Rider sound adapter retains O-to-C feedback here.
 // Measurement modes remain unsupported. One-shot suppresses subsequent pin
 // pulses, not counter recycling or timeout IRQs (Motorola MC6840/D, p. 11).
+// The programmable timer supplies the FIFO pop clocks, so output edges
+// affect the waveform even when the 6809 is waiting to write a full FIFO.
 struct Ptm6840 {
     std::array<unsigned, 3> control{1, 0, 0}, latch{65535, 65535, 65535}, counter = latch;
     std::array<bool, 3> output{}, fired{}, pin_level{}, gate{}, external_clock{};
@@ -140,6 +142,33 @@ struct Ptm6840 {
                 clock(i);
     }
 
+    void tick_fast() {
+        if (control[0] & 1)
+            return;
+        // A regular 16-bit internal-clock channel decrements without changing
+        // any observable pin or IRQ until zero. Keep the full path for zero,
+        // one-shots, gate measurement, dual-byte mode and channel 3 division.
+        // Dispatch channels in the usual order: a timeout can feed an O pin
+        // back into its own C input and update the FIFO before the next channel.
+        tick_internal_channel<0>();
+        tick_internal_channel<1>();
+        tick_internal_channel<2>();
+    }
+
+private:
+    template<int I>
+    void tick_internal_channel() {
+        const unsigned c = control[I];
+        if (!(c & 2))
+            return;
+        constexpr unsigned exceptional = 4 | 8 | 32 | (I == 2 ? 1 : 0);
+        if (!(c & exceptional) && !gate[I] && counter[I] != 0)
+            --counter[I];
+        else
+            clock(I);
+    }
+
+public:
     unsigned read(int r) {
         r &= 7;
         if (r == 0)

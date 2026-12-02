@@ -5,6 +5,8 @@ project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 base=${STARRIDER_NATIVE_DEV_ROOT:-/userdata/system/starrider-native-dev}
 root=$base/rootfs
 assets=
+jobs=$(nproc 2>/dev/null || printf "1\n")
+jobs=$((jobs < 4 ? jobs : 4))
 install=false
 install_root=${DESTDIR:-/}
 install_dry_run=false
@@ -14,12 +16,13 @@ while (($#)); do
         --install) install=true; shift;;
         --install-dry-run) install=true; install_dry_run=true; shift;;
         --install-root) (($# >= 2)) || exit 2; install_root=$(realpath -m -- "$2"); shift 2;;
-        --jobs) (($# >= 2)) || exit 2; forward+=(--jobs "$2"); shift 2;;
+        --jobs) (($# >= 2)) || exit 2; jobs=$2; shift 2;;
         --assets) (($# >= 2)) || exit 2; assets=$(realpath -- "$2"); forward+=(--assets /target-assets); shift 2;;
         --) forward+=("$@"); break;;
         *) echo "Usage: bash tools/build_batocera_native.sh [--install|--install-dry-run] [--install-root DIR] [--jobs N] [--assets HOST_DIRECTORY] [-- TARGET...]" >&2; exit 2;;
     esac
 done
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs must be positive" >&2; exit 2; }
 [[ $(id -u) == 0 ]] || { echo "Run this on the cabinet as root" >&2; exit 1; }
 grep -q 'ID=buildroot' /etc/os-release || { echo "For Raspberry Pi OS/Linux use tools/build_linux.sh" >&2; exit 1; }
 [[ -x "$root/usr/bin/g++" && -x "$root/usr/bin/cmake" ]] || {
@@ -81,9 +84,9 @@ if [[ -n "$assets" ]]; then
     mount -o remount,bind,ro "$root/target-assets"
 fi
 "${runner[@]}" /bin/bash /work/starrider-native/tools/build_linux.sh \
-    --sdk /target-sdk --runtime-root /target-os --build-dir /work/starrider-native/build-batocera-native "${forward[@]}"
+    --sdk /target-sdk --runtime-root /target-os --build-dir /work/starrider-native/build-batocera-native --jobs "$jobs" "${forward[@]}"
 if $install; then
-    "${runner[@]}" /usr/bin/cmake --build /work/starrider-native/build-batocera-native --parallel 2 --target starrider
+    "${runner[@]}" /usr/bin/cmake --build /work/starrider-native/build-batocera-native --parallel "$jobs" --target starrider
 fi
 # Verify on Batocera itself, using its loader and libraries, with no chroot LD_LIBRARY_PATH.
 unset LD_LIBRARY_PATH LD_PRELOAD

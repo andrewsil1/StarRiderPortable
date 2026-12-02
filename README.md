@@ -1,5 +1,8 @@
 # Star Rider
 
+See the grouped [command-line and config reference](docs/OPTIONS.md) for all options,
+platform differences and immediate `--help` / `/?` usage.
+
 A C++20 hardware emulator using the BSD-licensed MAME MC6809E CPU and
 peripheral implementations, with accelerated graphics for Windows and Linux.
 
@@ -16,27 +19,35 @@ cloned repository root.
 
 ## 2. Prepare your assets
 
-Supply the original game ROMs and `StarRider_Xvid.avi` capture separately.
-Keep game data outside the clone using the [asset checklist](GETTING-STARTED.md#asset-checklist).
+### Indexed LaserDisc media
+
+The emulator can read a 720×524 H.264/AAC MP4 with a Star Rider field-data
+track. That track supplies the pre-decoded Manchester game data and its
+timing, so no separate sidecar is needed in this mode. A generic MP4 without
+that track will not work. Supply the MP4 and game ROMs separately; neither
+is included in this repository.
+
+For the indexed path, start the native executable with
+`--assets /path/to/assets --rf-media /path/to/disc.mp4 --no-save`.
+On Linux, use `--renderer opengles2` or `--renderer opengl`.
+To select the tested transport and rendering paths, set
+`SR_EXPERIMENT_RF_V10`, `SR_EXPERIMENT_RF_SEARCH_ACK`,
+`SR_EXPERIMENT_RF_PAIR_STEPS`, `SR_EXPERIMENT_RF_FAST_RECEIVER`,
+`SR_EXPERIMENT_FAST_PTM` and `SR_EXPERIMENT_RF_GPU` to `1`
+before launch. Leave vertical sync enabled for normal play.
+
+### Legacy sidecar media
+
+Supply the original game ROMs and a complete verified standalone video bundle
+separately. Keep game data outside the clone using the [asset checklist](GETTING-STARTED.md#asset-checklist).
 The project supplies an original procedural bezel in `artwork/frontal-hd.bmp`.
 Copy it to your asset directory's `frontal/` folder. Windows builds and Linux
 installation supply it when no HD bezel is already present. See its
 [provenance](artwork/PROVENANCE.md).
 
-If you already have the prepared MP4 and all four matching sidecars, copy
-that complete bundle into your asset directory's `video/` folder and skip conversion.
-Otherwise, install **Python 3.11+** and **ffmpeg/ffprobe** on PATH, then run
-this one-time conversion to a fresh destination (adjust paths):
-
-```sh
-python -m pip install -r tools/requirements-video-cleanup.txt
-python tools/prepare_pattern_video.py /path/to/StarRider_Xvid.avi /path/to/staging/video/StarRider_H264.mp4
-```
-
-Continue only if conversion succeeds. Copy all five generated files into your
-asset directory's `video/` folder. The tool removes disposable intermediates
-after success. For Linux Python environment setup, verification or rebuilding,
-see [media preparation](docs/VIDEO-CLEANUP.md).
+Use a matched MP4 and all four sidecars. The retired capture conversion is not
+an installation step. For newer material, use the indexed MP4 path above; see [media status](docs/PRODUCTION-VIDEO.md#media-preparation)
+before attempting a new conversion. The MAME CHD is not a standalone bundle.
 
 ## 3. Build and launch
 
@@ -83,7 +94,7 @@ and release it to enter attract mode. Exit normally to save the new settings.
 ## Further reading
 
 - [Windows options](docs/WINDOWS-HOST.md) · [Linux options](docs/LINUX-HOST.md) · [Cabinet controls](docs/CABINET-CONTROLS.md)
-- [Media preparation](docs/VIDEO-CLEANUP.md) · [Display and filtering](docs/PRODUCTION-VIDEO.md)
+- [Media status](docs/PRODUCTION-VIDEO.md#media-preparation) · [Display and filtering](docs/PRODUCTION-VIDEO.md)
 - [Emulation details and limitations](docs/EMULATION-OVERVIEW.md)
 
 This remains a development emulator; original-board timing and physical

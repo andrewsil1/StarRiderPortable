@@ -14,6 +14,8 @@ struct DiscGeometry {
     static constexpr int mirror_top=output_row(362), mirror_bottom=output_row(481);
     static constexpr int mirror_source_left=219, mirror_source_width=301;
 };
+// Compatibility path for the older media profile. The current RF presenter
+// uses per-field capture geometry in the shader instead of resizing to fit.
 inline void video_background(const std::vector<std::uint32_t> &video, const VideoRequest &request,
                              std::vector<std::uint32_t> &background) {
     background.assign(output_pixels,0xff000000u);

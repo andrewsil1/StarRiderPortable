@@ -20,6 +20,7 @@ class Session {
 void list_drivers();
 void list_devices();
 
+
 class Video final : public host::VideoOutput {
     SDL_Window* window_=nullptr;
     SDL_Renderer* renderer_=nullptr;
@@ -66,7 +67,7 @@ class SdlAudioOutput : public host::AudioOutput {
   public:
     virtual void set_volume(unsigned percent)=0;
 };
-std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options);
+std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options, bool windows_quad=false);
 BezelArtwork load_bezel_artwork(const std::filesystem::path& file);
 // Canonical 640x480 pixels retained for existing diagnostic probes.
 std::vector<std::uint32_t> load_bezel(const std::filesystem::path& file);

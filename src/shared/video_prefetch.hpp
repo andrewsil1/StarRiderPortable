@@ -12,6 +12,15 @@
 #include <mutex>
 #include <thread>
 namespace sr_video {
+inline std::vector<std::int64_t> legacy_index(const std::filesystem::path& file) {
+    std::ifstream index(std::filesystem::path(file).concat(".frames"));
+    std::vector<std::int64_t> timestamps;
+    for (std::int64_t stamp; index >> stamp;) timestamps.push_back(stamp);
+    if (timestamps.empty() || !std::is_sorted(timestamps.begin(), timestamps.end()))
+        throw std::runtime_error("Missing or invalid .frames index");
+    return timestamps;
+}
+
 struct Decoder {
     sr::media::VideoDecoder video;
     std::vector<std::int64_t> timestamps;
@@ -40,13 +49,9 @@ struct Decoder {
         slot->age = ++cache_age;
     }
 
-explicit Decoder(const std::filesystem::path& file) : video(file) {
-    std::ifstream index(std::filesystem::path(file).concat(".frames"));
-    std::int64_t stamp;
-    while (index >> stamp) timestamps.push_back(stamp);
-    if (timestamps.empty() || !std::is_sorted(timestamps.begin(),timestamps.end()))
-        throw std::runtime_error("Missing or invalid .frames index; run the media preparation tool");
-}
+explicit Decoder(const std::filesystem::path& file) : Decoder(file, legacy_index(file), 760, 488) {}
+Decoder(const std::filesystem::path& file, std::vector<std::int64_t> index, int width, int height)
+    : video(file, width, height), timestamps(std::move(index)) {}
 const std::vector<std::uint32_t> &frame(int ordinal) {
     if (ordinal < 0 || ordinal >= int(timestamps.size()))
         throw std::out_of_range("Disc frame " + std::to_string(ordinal));
@@ -87,10 +92,10 @@ class Prefetch {
     SR_DIAGNOSTIC(Media::VideoStats counters;)
     std::shared_ptr<const std::vector<std::uint32_t>> displayed;
     std::thread worker;
-    void run(const std::filesystem::path &file) noexcept {
+    void run(const std::filesystem::path &file, std::vector<std::int64_t> index, int width, int height) noexcept {
         try {
             {
-                Decoder decoder(file); // Decoder state belongs exclusively to this worker.
+                Decoder decoder(file, std::move(index), width, height); // Only this worker owns the decoder.
                 std::unique_lock lock(mutex);
                 total = int(decoder.timestamps.size());
                 initialized = true;
@@ -138,7 +143,11 @@ class Prefetch {
         }
     }
   public:
-    explicit Prefetch(const std::filesystem::path &file) : worker([this, file] { run(file); }) {
+    explicit Prefetch(const std::filesystem::path &file) : Prefetch(file, legacy_index(file), 760, 488) {}
+    Prefetch(const std::filesystem::path &file, std::vector<std::int64_t> index, int width, int height)
+        : worker([this, file, index=std::move(index), width, height]() mutable {
+            run(file, std::move(index), width, height);
+        }) {
         std::unique_lock lock(mutex);
         changed.wait(lock, [&] { return initialized; });
         if (initialization_error) {
@@ -180,6 +189,12 @@ class Prefetch {
         SR_DIAGNOSTIC(counters.foreground_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - start).count();)
         return *displayed;
+    }
+    // The texture uploader can retain the immutable cache entry without
+    // copying it. It may outlive both displayed and the cache slot.
+    std::shared_ptr<const std::vector<std::uint32_t>> frame_shared(int ordinal) {
+        frame(ordinal);
+        return displayed;
     }
     void hint(int ordinal) {
         std::lock_guard lock(mutex);

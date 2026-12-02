@@ -1,4 +1,5 @@
 #pragma once
+#include "sound_mix.hpp"
 #include "build_config.hpp"
 #include "mame6809.hpp"
 #include <optional>
@@ -60,9 +61,9 @@ class SoundBoard {
         host.set_input(0, dips);
         return host.read(reg);
     }
-    // Samples contain already attenuated DAC front/rear contributions, before
+    // Samples contain already attenuated DAC contributions in FL/FR/BL/BR order, before
     // the disc mix. Taking a block never rewinds the sound board clock.
-    std::vector<std::array<float, 2>> take_audio();
+    std::vector<sr::EffectsSample> take_audio();
     static float attenuation(unsigned code);
     bool pending_write() const { return pending.has_value(); }
     std::uint64_t held_cycles() const { return held_time; }
@@ -74,15 +75,16 @@ class SoundBoard {
     struct Pending { unsigned address, value; };
     std::optional<Pending> pending;
     bool held = false;
+    bool fast_timer = false;
     std::uint64_t target = 0, held_time = 0, stall_start = 0;
     void update_lines();
     unsigned cpu_read(unsigned address);
     void cpu_write(unsigned address, unsigned value);
     unsigned phase = 0;
-    std::array<double, 2> area{}, previous{}, filtered{};
-    std::array<double, 2> dac_signal{};
+    std::array<double, 4> area{}, previous{}, filtered{};
+    std::array<double, 4> dac_signal{};
     bool signal_dirty = true;
-    std::vector<std::array<float, 2>> audio;
+    std::vector<sr::EffectsSample> audio;
     void tick();
     void update_status();
 };

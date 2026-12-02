@@ -33,6 +33,9 @@ struct Event {
     ~Event() { CloseHandle(handle); }
 };
 }
+// The native Windows endpoint receives FL/FR/BL/BR in speaker-mask order.
+// Use the device padding to decide how much room is left; a submitted sample
+// is not necessarily one the endpoint has already played.
 class Win32Audio final : public AudioOutput {
     // Declaration order keeps COM and the event alive until every client releases.
     ComApartment apartment;

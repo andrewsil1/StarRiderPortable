@@ -5,6 +5,35 @@
 Each platform covers Debug and Release, with IPO enabled for Release. Debug
 also builds `starrider_diagnostics`, which is excluded from the default build.
 
+## Actions and runner requirements
+
+The workflow pins the following official releases to full commit SHAs:
+
+| Action | Release | Commit |
+| --- | --- | --- |
+| `actions/checkout` | [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-python` | [v7.1.0](https://github.com/actions/setup-python/releases/tag/v7.1.0) | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` |
+
+Both releases declare the Node.js 24 action runtime. They require Actions Runner
+2.327.1 or later; see the upstream [checkout](https://github.com/actions/checkout/tree/v7.0.1)
+and [setup-python](https://github.com/actions/setup-python/tree/v7.1.0) requirements.
+Checkout additionally requires runner 2.329.0 or later when using its persisted
+Git credentials from a Docker container action. This workflow uses hosted
+runners, no container actions, and `persist-credentials: false`.
+
+Checkout retains `lfs: false` and `submodules: false`. Its v7 restriction on
+unsafe fork checkout in `pull_request_target` or `workflow_run` contexts does
+not affect this workflow's push, ordinary pull-request and manual triggers.
+Keep those distinctions in mind before adding new events or container steps.
+
+Node.js here runs the actions themselves. The workflow still selects Python
+3.12, and changing action pins does not upgrade local Python, compilers,
+FFmpeg SDKs or Batocera installations. Verify release metadata, runner support
+and the inputs in use when updating a pin, then check all four matrix jobs and
+their logs/annotations for runtime deprecation warnings.
+
+## Asset isolation
+
 Both asset cache paths are explicitly empty. ROMs, laserdisc captures, MP4s,
 sidecars, bezel artwork and player saves are neither downloaded nor required.
 The workflow does not upload artifacts, cache the workspace, package, install,
@@ -23,6 +52,19 @@ omit the complete `sync_inputs` test, including its initial pure policy assertio
 `startup_policy` remains registered and checks policy without assets.
 
 ## Coverage and limits
+
+The current source-only test selections are:
+
+| Platform | Debug | Release |
+| --- | ---: | ---: |
+| Windows Server 2022 x64 | 24 | 20 |
+| Ubuntu 24.04 x64 | 25 | 22 |
+
+These counts describe the current workflow and CTest registration, not a fixed
+coverage target. They include the synthetic `pia_fifo` checks in every job;
+Debug also runs the sound-device checks. Counts can change as tests are added
+or selected differently. Inspect CTest output for actual passes and runtime
+skips rather than treating a successful job alone as proof every test ran.
 
 - Linux builds the SDL frontend and runs the registered source-only CTest suite.
   Installation checks create disposable synthetic ROM/media-named fixtures,

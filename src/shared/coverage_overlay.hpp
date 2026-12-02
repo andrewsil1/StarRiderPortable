@@ -7,6 +7,8 @@
 namespace sr::detail {
 // Exact box coverage of native cells, in integer units of destination pixels.
 // Weights for every output pixel sum to the source extent, including margin.
+// Precompute the footprint of each destination pixel. Reuse it until the
+// viewport changes so the CPU reference doesn't repeat the geometry per field.
 class CoverageAxis {
 public:
     struct Cell {unsigned index,weight;};

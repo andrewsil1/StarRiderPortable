@@ -35,15 +35,12 @@ int main() {
         if (std::abs(sample_clock.begin(104, 1, 20000000, 1602) - 96000) > 1e-8)
             throw std::runtime_error("Resume repositions disc samples");
         sr::SoundMix m;
-        auto dry = m.stereo(.25f, -.5f, 1, 1);
-        if (dry[0] != .25f || dry[1] != -.5f)
+        if(m.stereo(.25f,-.5f)!=std::array<float,2>{.25f,-.5f})
             throw std::runtime_error("Disc stereo routing");
-        m.dac1_front = .5f;
-        m.dac2_rear = .25f;
-        auto q = m.quad(.1f, .2f, .8f, .4f);
-        if (std::abs(q[0] - .5f) > .00001f || std::abs(q[1] - .6f) > .00001f ||
-            std::abs(q[2] - .2f) > .00001f || std::abs(q[3] - .3f) > .00001f)
-            throw std::runtime_error("Four-channel routing");
+        const sr::EffectsSample effects{.125f,.25f,-.0625f,-.125f};
+        if(m.quad(0,0,effects)!=effects ||
+           m.stereo(.25f,-.5f,effects)!=std::array<float,2>{.28125f,-.4375f})
+            throw std::runtime_error("Independent effects lanes and stereo fold");
         std::cout << "Core and mixer checks passed\n";
         return 0;
     } catch (const std::exception &e) {

@@ -19,7 +19,7 @@ class FieldOutputAudit {
         for(unsigned shift=0;shift<32;shift+=8){value^=(word>>shift)&255;value*=1099511628211ull;}
     }
 public:
-    void observe_sound(std::span<const std::array<float,2>> effects) {
+    void observe_sound(std::span<const sr::EffectsSample> effects) {
         sound_samples+=effects.size();
         for(const auto& sample:effects)for(float channel:sample)hash(sound_hash,std::bit_cast<std::uint32_t>(channel));
     }
@@ -38,9 +38,9 @@ public:
         return line.str();
     }
     void output(unsigned field,const VideoRequest& request,std::span<const std::uint32_t> pixels,
-                std::span<const short> pcm,std::string checkpoint) {
+                std::span<const short> pcm,std::string checkpoint,unsigned channels=2) {
         for(short sample:pcm)hash(mixed_hash,std::uint16_t(sample));
-        mixed_samples+=pcm.size()/2;
+        mixed_samples+=pcm.size()/channels;
         if(!checkpoint.empty())states.push_back(std::move(checkpoint));
         if(field%500)return;
         std::uint64_t image=seed;for(auto pixel:pixels)hash(image,pixel);

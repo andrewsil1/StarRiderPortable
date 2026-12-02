@@ -10,11 +10,18 @@ struct FrameCadence {
     bool fields = false;
     explicit FrameCadence(bool field_rate = false) : fields(field_rate) {}
     std::chrono::nanoseconds next() {
-        unsigned ns = fields ? 16683333 : 33366666;
-        remainder += fields ? 1 : 2;
-        if (remainder >= 3) {
+        // One field is 16,683,333 + 1/3 ns; a full picture is twice that.
+        // Carry the fraction into the next deadline rather than rounding
+        // each interval independently.
+        constexpr unsigned whole_ns_per_field = 16'683'333;
+        constexpr unsigned fractional_ns_per_field = 1;
+        constexpr unsigned fractional_ns_denominator = 3;
+        const unsigned span = fields ? 1 : fields_per_picture;
+        unsigned ns = span * whole_ns_per_field;
+        remainder += span * fractional_ns_per_field;
+        if (remainder >= fractional_ns_denominator) {
             ++ns;
-            remainder -= 3;
+            remainder -= fractional_ns_denominator;
         }
         return std::chrono::nanoseconds(ns);
     }
@@ -28,11 +35,14 @@ struct FrameCadence {
 class FieldPacer {
     using Clock=std::chrono::steady_clock;
     FrameCadence cadence;
+    // Host recovery cutoff only. A prolonged scheduling pause can discard
+    // overdue presentation deadlines without rolling back the emulated board.
+    static constexpr auto default_recovery = std::chrono::milliseconds(250);
     std::chrono::milliseconds recovery;
     Clock::time_point next=Clock::now();
     bool started=false;
 public:
-    explicit FieldPacer(bool fields=true,std::chrono::milliseconds recovery_delay=std::chrono::milliseconds(250))
+    explicit FieldPacer(bool fields=true,std::chrono::milliseconds recovery_delay=default_recovery)
         :cadence(fields),recovery(recovery_delay) {}
     struct Schedule {Clock::time_point due;bool primed,rebased;};
     Clock::time_point due() const {return next;}
@@ -68,11 +78,11 @@ struct DiscSampleClock {
         }
         if (step > 0) {
             if (!active || remaining_fields != 0 || frame != next_frame || step != previous_step)
-                cursor = timestamp * (48000.0 / 10000000.0);
+                cursor = timestamp * (double(disc_audio_sample_rate_hz) / media_timestamp_ticks_per_second);
             active = true;
             previous_step = step;
             next_frame = frame + step;
-            remaining_fields = 2;
+            remaining_fields = fields_per_picture;
         }
         if (!active || remaining_fields == 0) {
             active = false;
@@ -90,7 +100,7 @@ struct DiscSampleClock {
             return 0;
         }
         if (!active || frame != next_frame || step != previous_step)
-            cursor = timestamp * (48000.0 / 10000000.0);
+            cursor = timestamp * (double(disc_audio_sample_rate_hz) / media_timestamp_ticks_per_second);
         double start = cursor;
         cursor += double(samples) * step;
         next_frame = frame + step;

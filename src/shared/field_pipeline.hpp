@@ -5,11 +5,13 @@
 #include <chrono>
 #endif
 
+// Separate board execution from presentation policy. A visual frame may be
+// superseded on an overloaded host, but its input and board time were consumed.
 namespace sr {
 struct PreparedField {
     VideoRequest request;
     OverlaySnapshot overlay;
-    std::vector<std::array<float,2>> effects;
+    std::vector<sr::EffectsSample> effects;
     bool startup_ready=false;
     SR_DIAGNOSTIC(double core_ms=0;)
     // Diagnostics travel with the field. Foreground observers must never read

@@ -5,7 +5,8 @@ project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 build="$project_root/build-linux-native"
 sdk=
 runtime_root=/
-jobs=2
+jobs=$(nproc 2>/dev/null || printf "1\n")
+jobs=$((jobs < 4 ? jobs : 4))
 assets=
 install_deps=false
 install=false
@@ -39,6 +40,7 @@ while (($#)); do
         *) echo "Usage: bash tools/build_linux.sh [--install-deps] [--install|--install-dry-run] [--install-root DIR] [--install-profile PROFILE] [--install-home HOME] [--sdk SDK --runtime-root ROOT] [--build-dir DIR] [--jobs N] [--assets DIR] [-- TARGET...]" >&2; exit 2;;
     esac
 done
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs must be positive" >&2; exit 2; }
 if $install && [[ "$runtime_root" != / ]]; then
     echo "Install on the deployment OS, not inside its compiler environment; use the outer Batocera wrapper --install" >&2; exit 2
 fi
@@ -49,7 +51,6 @@ elif [[ -z "$sdk" && "$runtime_root" == / ]] && command -v apt-get >/dev/null &&
     # Discovery is automatic; package mutation remains an explicit --install-deps action.
     python3 "$project_root/tools/install_linux_build_deps.py"
 fi
-[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs must be positive" >&2; exit 2; }
 if [[ -f "$build/CMakeCache.txt" ]] && grep -q '^CMAKE_TOOLCHAIN_FILE:.*=.' "$build/CMakeCache.txt"; then
     echo "Native build refuses a cross-toolchain cache; choose a fresh --build-dir" >&2; exit 1
 fi

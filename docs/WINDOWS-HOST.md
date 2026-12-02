@@ -1,5 +1,8 @@
 # Windows configuration and controls
 
+See the grouped [command-line and config reference](OPTIONS.md) for all options,
+platform differences and immediate `--help` / `/?` usage.
+
 The D3D11/WASAPI host reads `./starrider.conf` automatically, just like the SDL
 host. Select another file with `--config FILE`, or disable loading with
 `--no-config`. Use [starrider-windows.conf](../starrider-windows.conf) as the
@@ -19,14 +22,14 @@ texture until the fitted viewport size or artwork changes. See
 Disc video uses `--video-filter auto|cubic|bilinear|none`, also available as the
 `video-filter` config key. Windows auto uses cached full cubic; none restores
 the original CPU expansion and nearest selection and is never the default.
-See [production sampling](PRODUCTION-VIDEO.md). Offline preparation from only
-the original AVI uses the [one-step cleaner](VIDEO-CLEANUP.md).
+See [production sampling and standalone media status](PRODUCTION-VIDEO.md).
 
 
 ```powershell
+./Start-StarRider.ps1 -Options '--help'  # No assets required
 build/Release/starrider.exe --config starrider-windows.conf --assets C:/games/starrider/assets
 ./Start-StarRider.ps1 -ConfigFile ./my-cabinet.conf
-./Start-StarRider.ps1 -Options '--fullscreen','off'  # Optional windowed view
+./Start-StarRider.ps1 -AssetDirectory C:/games/starrider-assets -Options '--fullscreen','off'  # Optional windowed view
 ./Start-StarRider.ps1 -ConfigFile ./my-cabinet.conf -Options '--no-save','--frames','120'
 ```
 

@@ -1,10 +1,14 @@
 #include "core.hpp"
 #include "cabinet_controls.hpp"
+#include "board_clock.hpp"
 #include "sound_board.hpp"
 #include "peripheral_timing.hpp"
 #include "mame6809.hpp"
 #include "disc_sync.hpp"
 #include "disc_data.hpp"
+#include "disc_audio.hpp"
+#include "rf_manchester_ram.hpp"
+#include <cstdlib>
 #include "sha256.hpp"
 #include <memory>
 #include <optional>
@@ -18,7 +22,25 @@
 #include <source_location>
 namespace sr {
 namespace {
-// Board-owned address spaces and peripheral latches. CPU execution is supplied
+// Keep measured and provisional timings explicit. The receiver's schedule
+// uses 100 ps units: three ticks of the 24 MHz oscillator equal 1250 units.
+// The two directions below round in opposite directions on purpose.
+constexpr unsigned master_ticks_per_receiver_group = 3;
+constexpr unsigned receiver_units_per_group = 1250;
+constexpr int receiver_window_on_count = 241, receiver_window_off_count = 254;
+constexpr int receiver_extra_window_count_a = 11;
+
+constexpr int expander_pan_latch_count = 0;
+constexpr int receiver_source_handoff_count = 10;
+
+constexpr int long_search_threshold_pictures = 1024;
+constexpr unsigned short_search_fields = 79, long_search_fields = 120;
+constexpr unsigned short_verify_fields = 51, long_verify_fields = 39;
+
+constexpr unsigned field_phase_units_per_master_tick = 2500;
+
+// Video Graphics Generator (VGG) work, the laserdisc interface, and the
+// independent sound board are wired together here. CPU execution is supplied
 // exclusively by the licensed MAME backend.
 std::array<int, 0x20001> ram{};
 std::array<int, 0xc001> vram{};
@@ -61,6 +83,54 @@ bool field_irq_raised = false;
 RasterClock raster;
 DiscData disc_data;
 MasterScheduler master_scheduler;
+std::optional<media::RfBundle> rf_disc;
+media::RfManchesterRam rf_ram;
+bool rf_have_field = false;
+struct RfRelocation { int target=0; std::uint64_t completed_field=0; };
+RfRelocation rf_relocation;
+bool rf_publish_at_v10 = false;
+bool rf_defer_search_ack = false;
+bool rf_pair_steps = false;
+bool rf_skip_redundant_receiver = false;
+std::uint64_t rf_ack_field = 0;
+int rf_previous_vertical = -1;
+int rf_previous_control = -1;
+RfTrace rf_observer;
+
+media::RfManchesterRam::Tick rf_time() {
+    // 24 MHz master cycles converted to 100 ps units.
+    const auto t = master_scheduler.ticks();
+    return media::RfManchesterRam::Tick((t/master_ticks_per_receiver_group)*receiver_units_per_group
+        + (t%master_ticks_per_receiver_group)*receiver_units_per_group/master_ticks_per_receiver_group);
+}
+void rf_advance() {
+    rf_ram.advance(rf_time(), [](auto at, unsigned a, unsigned b, unsigned) {
+        if (rf_observer) rf_observer('W', at, int(a), b, 0);
+        (void)at; (void)a; (void)b;
+    });
+}
+unsigned rf_service() {
+    const auto due=rf_ram.next_write();
+    if (due<0) return ~0u;
+    const auto units=std::uint64_t(due);
+    // Round up so the scheduler never services a write before it is due.
+    const auto master=units/receiver_units_per_group*master_ticks_per_receiver_group
+        + (units%receiver_units_per_group*master_ticks_per_receiver_group
+            + receiver_units_per_group-1)/receiver_units_per_group;
+    return unsigned(master>master_scheduler.ticks()?master-master_scheduler.ticks():1);
+}
+void rf_new_field() {
+    rf_advance();
+    if (rf_relocation.completed_field) return;
+    const auto parity=unsigned(raster.fields()&1);
+    const auto relative=std::int64_t(cuadro) - rf_disc->first_picture;
+    if (rf_observer) rf_observer('F', rf_time(), cuadro, parity, relative>=0 && std::uint64_t(relative)<rf_disc->video_index.size());
+    if (relative>=0 && std::uint64_t(relative)<rf_disc->video_index.size())
+        rf_ram.begin_field(rf_disc->fields[2*std::size_t(relative)+parity], rf_time());
+    else
+        rf_ram.cut(rf_time());
+    rf_have_field=true;
+}
 std::filesystem::path loaded_assets;
 std::array<unsigned char,96> loaded_disc_identity{};
 bool mame_cycle_pending=false, pending_irq=false, pending_firq=false;
@@ -87,8 +157,36 @@ void set_main_lines(bool irq, bool firq) {
     main_mame->set_line(mame::Cpu::Line::Firq,firq);
 }
 Pia6821 vgg_pia;
+bool trace_rf_pan = false;
+bool collect_rf_display = false;
+unsigned rf_display_pan_at_v0 = 0;
+RfScannedField rf_scanned;
+unsigned rf_output_pan() {
+    return (vgg_pia.pins(0) & 255) | (unsigned(vgg_pia.c2_pin(0)) << 8);
+}
+
+void rf_pan_event(char event, unsigned owner) {
+    if (!trace_rf_pan || !rf_observer) return;
+    // Match the MAME decoder's PA[7:1], CA2 high address and PA0 fine bit.
+    // The two video enables remain independent of this nine-bit coordinate.
+    const unsigned word = rf_output_pan();
+    const unsigned raster_state = unsigned(vertical) | (unsigned(raster.fields() & 1) << 8)
+        | (unsigned(ram[0xcbd0] & 3) << 9);
+    rf_observer(event, rf_time(), int(owner), word, raster_state);
+}
 std::uint64_t dma_remaining = 0;
 SR_DIAGNOSTIC(std::uint64_t dma_cycles = 0, dma_count = 0;)
+
+// SC2 control register. Column mode changes only address traversal; the
+// other bits select how each pair of source nibbles is written.
+constexpr unsigned blit_source_columns = 0x01, blit_dest_columns = 0x02;
+constexpr unsigned blit_transparent = 0x08, blit_solid = 0x10, blit_shift = 0x20;
+constexpr unsigned blit_no_odd = 0x40, blit_no_even = 0x80;
+constexpr unsigned blit_no_pixels = blit_no_odd | blit_no_even;
+constexpr bool blit_requires_source(unsigned flags) {
+    // Transparent solid fills still test source nibbles to find their mask.
+    return (flags&blit_transparent) || (!(flags&blit_solid) && (flags&blit_no_pixels)!=blit_no_pixels);
+}
 
 #if SR_DIAGNOSTICS
 std::uint64_t diagnostic_dma_source_hash=0;
@@ -96,8 +194,8 @@ std::uint64_t dma_source_hash() {
     std::uint64_t hash=14695981039346656037ull;
     auto source_row=unsigned((blitter_reg[10]<<8)|blitter_reg[11]);
     const unsigned width=std::max(1,blitter_reg[14]),height=std::max(1,blitter_reg[15]);
-    const bool columns=blitter_reg[8]&1,framebuffer=(ram[0xcbc0]&31)==31;
-    const bool needs_source=(blitter_reg[8]&8) || (!(blitter_reg[8]&16) && (blitter_reg[8]&192)!=192);
+    const bool columns=blitter_reg[8]&blit_source_columns,framebuffer=(ram[0xcbc0]&31)==31;
+    const bool needs_source=blit_requires_source(blitter_reg[8]);
     bool reported_stale=false;
     for(unsigned y=0;y<height;++y) {
         auto source=source_row;
@@ -130,9 +228,12 @@ int hardware_field = 0;
 std::uint64_t field_phase = 0, field_cycles = 0;
 SR_DIAGNOSTIC(std::uint64_t field_instructions = 0;)
 std::uint64_t field_audio_samples = 0;
-std::vector<std::array<float, 2>> field_audio_reservoir;
-constexpr std::uint64_t field_period_units = 1000000ull * 1001;
-std::vector<std::array<float, 2>> sound_audio;
+std::vector<sr::EffectsSample> field_audio_reservoir;
+// The fallback field accumulator advances by 2500 units per master tick.
+// Use the rational NTSC duration; pin mode ends fields on the board edge
+// instead and does not infer the edge from this accumulator.
+constexpr std::uint64_t field_period_units = std::uint64_t(board_clock::microseconds_per_second) * ntsc_rate_denominator;
+std::vector<sr::EffectsSample> sound_audio;
 void sync_sound() {
     if (!sound || !pending_sound_ticks) return;
     const auto elapsed = sound_tick_remainder + pending_sound_ticks;
@@ -154,7 +255,7 @@ int pc=0, irq_act=0, firq_act=0;
 void board_event(const char *event, int address, int value) {
     SR_DIAGNOSTIC(if(!board_observer || !main_mame) return;)
     const auto r=main_mame->registers();
-    auto word=[](unsigned a) { return (ram[a&65535]<<8)|ram[(a+1)&65535]; };
+    const auto word=[](unsigned a) { return (ram[a&65535]<<8)|ram[(a+1)&65535]; };
     board_observer({event,field_cycles,board_sequence++,dma_remaining,dma_count,
         unsigned(pc),r.pc,r.cc,r.s,r.x,r.y,r.u,unsigned(r.a)*256+r.b,r.dp,main_mame->at_boundary(),
         raster.line(),raster.count(),unsigned(hardware_field),raster.end_screen(),
@@ -191,14 +292,37 @@ void bank(int slot, int destination) {
     std::copy_n(brom[slot], 0x4000, ram.begin() + destination);
 }
 void command(int value) {
+    if (rf_observer) rf_observer('C', rf_time(), value, unsigned(pc), ram[0xa136]);
     SR_DIAGNOSTIC(if (disc_observer) disc_observer(pc, value);)
     // Seek commands carry an unsigned big-endian picture number. Other
     // transport commands are a signed relative step for the next field.
     if (capture != 0) {
         tempframe = (tempframe << 8) | (value & 255);
         if (++capture == 3) {
-            cuadro = tempframe; play = 1; capture = 0;
-            seek_pending = synthetic_seek_step = true;
+            capture = 0;
+            if (rf_disc) {
+                // These two wait times reproduce the observed absolute
+                // searches. The picture threshold just chooses between the
+                // two cases; it is not a calibrated model of the pickup.
+                const auto fields = std::abs(tempframe-cuadro) > long_search_threshold_pictures
+                    ? long_search_fields : short_search_fields;
+                rf_advance();
+                rf_ram.cut(rf_time());
+                rf_relocation = {tempframe,raster.fields()+fields};
+                if (rf_defer_search_ack) {
+                    // The player interface (PIF) can acknowledge after the
+                    // picture is available. The remaining waits come from
+                    // reference traces, not from a simulation of the servo.
+                    const auto verification_fields = fields==short_search_fields
+                        ? short_verify_fields : long_verify_fields;
+                    rf_ack_field = rf_relocation.completed_field + verification_fields;
+                }
+                if (rf_observer) rf_observer('H', rf_time(), tempframe, fields, raster.fields()&1);
+            } else {
+                cuadro = tempframe;
+                play = 1;
+                seek_pending = synthetic_seek_step = true;
+            }
         }
         ram[0xcb82] = value;
         return;
@@ -211,9 +335,18 @@ void command(int value) {
     }
     ram[0xcb82] = value;
 }
+bool rf_verifier_register(unsigned a);
+// Hardware reads and writes go through these decoders. The RAM image also
+// holds copies of switched program/graphics ROM banks, so a hot fetch need
+// not resolve the same bank over and over.
 void pokeb(int address, int data) {
     const unsigned a = unsigned(address) & 0xffff;
     const unsigned value = unsigned(data) & 255;
+    if (rf_observer && ((a>=0xa130 && a<=0xa137) || a==0xd016 || a==0xd017))
+        rf_observer('Y',rf_time(),int(a),value,unsigned(pc));
+    if (rf_observer && rf_verifier_register(a) && master_scheduler.ticks()>=3235200000ull &&
+        master_scheduler.ticks()<3372000000ull)
+        rf_observer('Z',rf_time(),int(a),value,unsigned(pc));
     const bool graphics = a < 0xa000 || (a >= 0xcbb0 && a < 0xcbd0);
     if (dma_async && dma_remaining && graphics) {
         SR_DIAGNOSTIC(if(timing_observer) timing_observer("graphics_write_dropped",pc,a,value,vertical);)
@@ -228,6 +361,7 @@ void pokeb(int address, int data) {
     // to the RAM image used for debugger observations.
     if ((a & 0xfff0) == 0xcb80) {
         vgg_pia.write(a & 3, value);
+        if ((a & 3) < 2) rf_pan_event('J', a);
         if ((a & 3)==2 && (vgg_pia.peek(3)&4)) command(value);
         return;
     }
@@ -253,7 +387,7 @@ void pokeb(int address, int data) {
         const unsigned index=(a-0xc000)/2;
         if(index<160) {
             const unsigned low=ram[0xc000+2*index],high=ram[0xc001+2*index],gain=high>>4;
-            auto channel=[&](unsigned nibble){return ((nibble*gain)>>4)<<4;};
+            const auto channel=[gain](unsigned nibble){return ((nibble*gain)>>4)<<4;};
             colors[index]=0xff000000u | (channel(low&15)<<16) | (channel(low>>4)<<8) | channel(high&15);
         }
         return;
@@ -281,6 +415,8 @@ void pokeb(int address, int data) {
                     <<((blitter_reg[10]<<8)|blitter_reg[11])<<','<<((blitter_reg[12]<<8)|blitter_reg[13])<<','
                     <<blitter_reg[14]<<','<<blitter_reg[15]<<','<<colormask<<','<<ram[0xcbc0]<<'\n';
             })
+            // The command starts a transfer. Later, advance_dma commits it
+            // and toggles CA1 on the VGG's peripheral interface adapter.
             dma_remaining=blitter_halt_cycles(value,blitter_reg[14],blitter_reg[15]);
             SR_DIAGNOSTIC(if(blit_trace.is_open()) diagnostic_dma_source_hash=dma_source_hash();)
             SR_DIAGNOSTIC(const bool padding=pc>=0xeaf7 && pc<=0xeb10 && value==0xc0 && blitter_reg[15]==65;
@@ -295,6 +431,11 @@ void pokeb(int address, int data) {
     if(a==0xcbd0)expander=(value>>1)&1;
     if(a>=0xcbe0 && a<=0xcbef)paleta=value&63;
     ram[a]=value;
+    if (a==0xcbd0) rf_pan_event('J', a);
+}
+bool rf_verifier_register(unsigned a) {
+    return a==0xa100 || a==0xa101 || a==0xa112 ||
+           (a>=0xa12d && a<=0xa12f) || (a>=0xa1bd && a<=0xa1be);
 }
 int peekb(int address) {
     const unsigned a=unsigned(address)&65535;
@@ -302,7 +443,12 @@ int peekb(int address) {
     if(a<0xa000 && bancoroms==2)result=vram[a];
     else if(a>=0xcc00 && a<0xd000)result=nvram[a&1023];
     else if(a>=0xd800 && a<0xe000)result=255;
-    else if((a&0xfff0)==0xcb80)result=(a&3)==3?128:vgg_pia.read(a&3);
+    else if((a&0xfff0)==0xcb80) {
+        if ((a&3)==3)
+            result=(rf_ack_field && raster.fields()<rf_ack_field) ? 0 : 128;
+        else
+            result=vgg_pia.read(a&3);
+    }
     else if((a&0xfffc)==0xc980 && sound) {sync_sound();result=sound->host_read(a&3,dips);}
     else if(a>=0xc900 && a<0xc97f)result=0x15;
     else if(a==0xc980)result=dips;
@@ -312,7 +458,11 @@ int peekb(int address) {
     else if(a==0xcb90)result=hardware_field;
     else if(a==0xcba0)result=vertical;
     else if(a>=0xcb00 && a<0xcb80) {
-        if(disc_data.loaded())result=disc_data.read(a&127);
+        if (rf_disc) {
+            rf_advance();
+            result=rf_ram.read(rf_time(), a&127, 0xff);
+            if (rf_observer) rf_observer('R', rf_time(), a&127, unsigned(result), unsigned(vertical));
+        } else if(disc_data.loaded())result=disc_data.read(a&127);
         else {
             // A no-payload diagnostic exposes a coherent BCD picture number.
             const unsigned picture=unsigned(std::clamp(cuadro,0,79999));
@@ -329,6 +479,11 @@ int peekb(int address) {
     SR_DIAGNOSTIC(if(timing_observer && (a==0xcb90 || a==0xcba0 || a==0xcb81 || a==0xcb83 ||
         (observe_all_ram && ((a>=0xa100 && a<=0xa19f) || (a>=0xcb00 && a<=0xcb56)))))
         timing_observer("read",pc,a,result&255,vertical);)
+    if (rf_observer && (rf_verifier_register(a) ||
+        ((a==0xcb90 || a==0xcba0 || (a>=0xcb00 && a<=0xcb02)) &&
+         (pc>=0xe472 && pc<=0xe4d6))) &&
+        master_scheduler.ticks()>=3235200000ull && master_scheduler.ticks()<3372000000ull)
+        rf_observer('Q',rf_time(),int(a),result&255,unsigned(pc));
     return result&255;
 }
 std::vector<unsigned char> bytes(const std::filesystem::path &p) {
@@ -338,8 +493,8 @@ std::vector<unsigned char> bytes(const std::filesystem::path &p) {
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
 }
 void input(const Input &controls) {
-    if(controls.steering_position < -1 || controls.steering_position > 63 ||
-       controls.throttle_position < -1 || controls.throttle_position > 15)
+    if(controls.steering_position < -1 || controls.steering_position > cabinet::steering_max ||
+       controls.throttle_position < -1 || controls.throttle_position > cabinet::throttle_max)
         throw std::invalid_argument("Cabinet encoder position outside its opto range");
     const unsigned momentary=(unsigned(controls.advance)<<1)|(unsigned(controls.reset)<<2)|(unsigned(controls.coin)<<3);
     if(controls.test && !auto_key)dips^=1;
@@ -358,13 +513,27 @@ void input(const Input &controls) {
     if(controls.down)brake=0;
     control2=cabinet::throttle_bits(unsigned(std::nearbyint(accel)))|brake|(controls.turbo?0:64)|128;
 }
+// Translate the transport latch into a request. The host may decode it
+// early, but only these emulated boundaries make it visible to the ROM.
 VideoRequest presentation() {
     VideoRequest result{cuadro,play,displacement,expander==0,refresh!=0};
     if(!refresh)return result;
-    const bool moving=ram[0xa136]>0;
+    if (rf_relocation.completed_field && raster.fields() >= rf_relocation.completed_field) {
+        cuadro = rf_relocation.target;
+        rf_relocation = {};
+        play = 1;
+        seek_pending = synthetic_seek_step = true;
+        if (rf_observer) rf_observer('U', rf_time(), cuadro, raster.fields()&1, 0);
+    }
+    const bool moving=!rf_relocation.completed_field && ram[0xa136]>0;
     result.seek=seek_pending;result.transport_enabled=moving;
-    result.step=moving && !synthetic_seek_step?play:0;
-    if(moving) {
+    // Short moves choose the next complete picture. A command accepted late
+    // stays pending until A; the next command can still replace it. An
+    // absolute SEARCH completion retains its own acquisition phase.
+    const bool consume=moving &&
+        (!rf_pair_steps || !rf_disc || synthetic_seek_step || !(raster.fields() & 1));
+    result.step=consume && !synthetic_seek_step?play:0;
+    if(consume) {
         SR_DIAGNOSTIC(if(timing_observer) timing_observer("consume",pc,0xa136,play,vertical);)
         cuadro+=synthetic_seek_step?0:play;
         play=0;synthetic_seek_step=false;
@@ -377,6 +546,7 @@ VideoRequest presentation() {
 }
 
 } // namespace
+RfScannedField rf_scanned_field() { return rf_scanned; }
 void connect_sound(SoundBoard *board) {
     sync_sound();
     sound = board;
@@ -388,7 +558,7 @@ void connect_sound(SoundBoard *board) {
     sound_phase = board ? (field_timing ? 60000ull : 30000ull) * 256 * 135 * 1000 - 1 : 0;
     sound_audio.clear();
 }
-std::vector<std::array<float, 2>> take_sound_audio() {
+std::vector<sr::EffectsSample> take_sound_audio() {
     auto result = std::move(sound_audio);
     sound_audio.clear();
     return result;
@@ -406,6 +576,7 @@ void load(const std::filesystem::path &assets,const std::filesystem::path &nvram
     raster.reset();
     overlay_scanout.reset();
     disc_data.clear();
+    rf_disc.reset(); rf_ram={}; rf_have_field=false; rf_observer={}; rf_relocation={}; rf_ack_field=0;
     master_scheduler.reset(); mame_cycle_pending=false;
     loaded_assets=assets;loaded_disc_identity={};
     vgg_pia.reset();
@@ -503,14 +674,51 @@ void advance_dma(bool pre_advance) {
 // the independent sound board follow elapsed time. DMA retains the established
 // diagnostic cost in E opportunities; its physical source is not reconstructed.
 void advance_mame_time(unsigned ticks, bool e_edge) {
-    field_phase+=std::uint64_t(ticks)*2500;
+    field_phase+=std::uint64_t(ticks)*field_phase_units_per_master_tick;
     if(sound) pending_sound_ticks+=ticks;
     const auto events=raster.advance_master_ticks(ticks);
     vertical=raster.count(); hardware_field=raster.field_bit();
     // Sample the row before this edge's DMA/CPU writes. A later erase belongs
     // to the next scan of that row, not the immutable image handed to the host.
     overlay_scanout.advance(unsigned(vertical),vram.data(),colors.data()+paleta*16,ram[0xcbd0]&1);
-    disc_data.advance(ticks,vertical,unsigned(hardware_field),cuadro);
+    if (rf_disc) {
+        rf_advance();
+        const bool field=hardware_field==0; // CPU-facing FIELD sense is inverted.
+        const bool window =
+            (vertical >= receiver_window_on_count && vertical <= receiver_window_off_count)
+            || (!field && vertical == receiver_extra_window_count_a);
+        const bool clear = media::RfManchesterRam::counter_clear(unsigned(vertical), field);
+        const int control=unsigned(field)|(unsigned(window)<<1)|(unsigned(clear)<<2);
+        if (!rf_skip_redundant_receiver)
+            rf_ram.board_control(rf_time(),unsigned(vertical),field,window);
+        else if (control!=rf_previous_control)
+            rf_ram.set_lines_after_advance(clear,window);
+        if (rf_observer && (control!=rf_previous_control || vertical!=rf_previous_vertical)
+            && (control!=rf_previous_control || vertical<=12))
+            rf_observer('G', rf_time(), vertical, control, unsigned(raster.fields()&1));
+        // On the reference trace, disc delivery is close to V10, not the
+        // host's end-of-field callback. Wait for the board to finish clearing
+        // the address counter; the packet still uses its own measured offsets.
+        if (vertical==expander_pan_latch_count && vertical!=rf_previous_vertical) {
+            // The final V0 before our source handoff comes before the usual
+            // ROM pan writes. This is a field-level presentation approximation,
+            // not a recreation of the analog U37B capture edge.
+            if(collect_rf_display) rf_display_pan_at_v0=rf_output_pan();
+            rf_pan_event('K', unsigned(cuadro));
+        }
+        if (rf_publish_at_v10 && vertical==receiver_source_handoff_count && vertical!=rf_previous_vertical) {
+            rf_new_field();
+            rf_pan_event('L', unsigned(cuadro));
+            if (collect_rf_display) {
+                const auto relative = std::int64_t(cuadro) - rf_disc->first_picture;
+                rf_scanned={raster.fields(),cuadro,rf_display_pan_at_v0,
+                    !(ram[0xcbd0]&2),!rf_relocation.completed_field &&
+                    relative>=0 && std::uint64_t(relative)<rf_disc->video_index.size()};
+            }
+        }
+        rf_previous_vertical=vertical;
+        rf_previous_control=control;
+    } else disc_data.advance(ticks,vertical,unsigned(hardware_field),cuadro);
     mame_field_reset|=events.field_reset;
     SR_DIAGNOSTIC(if(board_observer && events.field_reset) board_event("field_edge");)
     if(events.end_screen_changed) {
@@ -527,9 +735,12 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
     SR_DIAGNOSTIC(if(board_observer) board_signals();)
 }
 } // namespace
+// One call runs a complete board field. A host clock or missed display
+// deadline must not reorder a bus access, DMA completion, or interrupt.
 VideoRequest tick(const Input &controls) {
     if (field_timing) {
         input(controls);
+        if (rf_disc && !rf_publish_at_v10 && !rf_have_field) rf_new_field();
         // Retain the CPU's non-reentrancy guard across this scheduler interval.
         // All CPU edge grants and peripheral/bus ordering below stay unchanged;
         // only repeated guard and bus-binding checks leave the dispatch hot path.
@@ -566,8 +777,9 @@ VideoRequest tick(const Input &controls) {
                 // ticks between these deadlines. Per-tick observers keep their
                 // original sampling cadence. Pre-edge interrupt inputs above
                 // remain reserved until the charged CPU dispatch completes.
+                // A sound edge is independently observable even while E is held.
                 const auto limit=master_scheduler.cached() SR_DIAGNOSTIC(&& !board_observer && !execution_observer)
-                    ? std::min({unsigned(12-master_scheduler.ticks()%12),raster.service_ticks(),disc_data.service_ticks()}) : 1u;
+                    ? std::min({unsigned(MasterScheduler::ticks_per_sound_cycle-master_scheduler.ticks()%MasterScheduler::ticks_per_sound_cycle),raster.service_ticks(),rf_disc?rf_service():disc_data.service_ticks()}) : 1u;
                 const auto step=master_scheduler.next(limit);
                 cpu_edge=step.cpu_edge;
                 if(cpu_edge) ++field_cycles;
@@ -605,13 +817,13 @@ VideoRequest tick(const Input &controls) {
                     timing_observer("vertical_wrap", pc, 0xcba0, vertical, vertical);)
                 sync_sound();
                 if (sound) {
-                    auto block = sound->take_audio();
+                    const auto block = sound->take_audio();
                     field_audio_reservoir.insert(field_audio_reservoir.end(), block.begin(), block.end());
                     // Pin mode can end between 2 MHz sound edges. Deliver only
                     // samples whose complete integration interval has elapsed.
                     const auto target = main_mame && master_scheduler.pin_mode()
-                        ? (master_scheduler.ticks()/12)*48000/2000000
-                        : total_refreshes * 48000 * 1001 / 60000;
+                        ? (master_scheduler.ticks()/MasterScheduler::ticks_per_sound_cycle)*disc_audio_sample_rate_hz/board_clock::sound_e_hz
+                        : total_refreshes * disc_audio_sample_rate_hz * ntsc_rate_denominator / ntsc_field_rate_numerator;
                     const auto count = size_t(target - field_audio_samples);
                     if (field_audio_reservoir.size() < count)
                         throw std::runtime_error("Field sound clock underrun");
@@ -621,7 +833,9 @@ VideoRequest tick(const Input &controls) {
                                                field_audio_reservoir.begin() + count);
                     field_audio_samples = target;
                 }
-                return presentation();
+                auto result=presentation();
+                if (rf_disc && !rf_publish_at_v10) rf_new_field();
+                return result;
             }
             if (!field_cycle_budget) vertical = 255 - int(field_phase * 256 / period);
         }
@@ -898,6 +1112,7 @@ int program_counter() {
 }
 namespace {
 void checkpoint(StateArchive& a) {
+    if(rf_disc) throw std::logic_error("RF experiment does not restore legacy startup checkpoints");
     if(!main_mame || !sound || main_instruction_active || (!a.loading && (!field_cycle_budget || !dma_async)))
         throw std::runtime_error("Checkpoint requires idle production board owner");
     // CMOS belongs to the current launch, not the pre-CMOS startup checkpoint.
@@ -974,13 +1189,32 @@ int frame_number() {
     return cuadro;
 }
 void load_disc_data(const std::filesystem::path &video,const std::filesystem::path &sidecar) {
-    if(!main_mame || !field_cycle_budget || field_cycles)
+    if(!main_mame || !field_cycle_budget || field_cycles || rf_disc)
         throw std::logic_error("Disc data requires ordinary timing before CPU execution");
     const auto file=sidecar.empty()?std::filesystem::path(video).concat(".biphase"):sidecar;
     load_disc_data(VerifiedDiscData(file,video));
 }
+void load_rf_disc_data(const media::RfBundle& bundle) {
+    if(!main_mame || !field_cycle_budget || field_cycles || disc_data.loaded())
+        throw std::logic_error("RF data requires a freshly reset disc-timed board");
+    if(bundle.video_index.empty() || bundle.fields.size()!=bundle.video_index.size()*2)
+        throw std::invalid_argument("RF fields do not pair with indexed pictures");
+    for (const auto& f : bundle.fields)
+        if (f.write_ticks.size()!=f.length) throw std::invalid_argument("RF field has no publication schedule");
+    rf_disc=bundle; rf_ram={}; rf_have_field=false;
+    trace_rf_pan = std::getenv("SR_EXPERIMENT_RF_PAN_TRACE") != nullptr;
+    collect_rf_display = std::getenv("SR_EXPERIMENT_RF_GPU") != nullptr;
+    rf_display_pan_at_v0=0;
+    rf_scanned={};
+    rf_publish_at_v10=std::getenv("SR_EXPERIMENT_RF_V10")!=nullptr;
+    rf_defer_search_ack=std::getenv("SR_EXPERIMENT_RF_SEARCH_ACK")!=nullptr;
+    rf_pair_steps=std::getenv("SR_EXPERIMENT_RF_PAIR_STEPS")!=nullptr;
+    rf_skip_redundant_receiver=std::getenv("SR_EXPERIMENT_RF_FAST_RECEIVER")!=nullptr;
+    rf_previous_vertical=rf_previous_control=-1;
+}
+void observe_rf_disc(RfTrace observer) { rf_observer=std::move(observer); }
 void load_disc_data(const VerifiedDiscData& data) {
-    if(!main_mame || !field_cycle_budget || field_cycles)
+    if(!main_mame || !field_cycle_budget || field_cycles || rf_disc)
         throw std::logic_error("Disc data requires ordinary timing before CPU execution");
     disc_data.load(data.packets());
     loaded_disc_identity=data.identity();

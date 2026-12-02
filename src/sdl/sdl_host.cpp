@@ -181,7 +181,8 @@ void Video::present_at(const std::vector<std::uint32_t>& pixels,host::Deadline d
 }
 void Video::present_layers_at(const DisplayLayers& layers,host::Deadline deadline,std::uint64_t) {
     draw_layers(layers);
-    std::this_thread::sleep_until(deadline);SDL_RenderPresent(renderer_);
+    std::this_thread::sleep_until(deadline);
+    SDL_RenderPresent(renderer_);
 }
 std::vector<std::uint32_t> Video::readback_layers(const DisplayLayers& layers) {
     draw_layers(layers);return readback();
@@ -223,6 +224,7 @@ void Video::draw_layers(const DisplayLayers& layers) {
         gpu_->draw(layers,area,unsigned(h));
         return;
     }
+    if(layers.rf_pair)throw std::runtime_error("RF presentation requires a GL/GLES viewport of at least 320x260");
     compositor_.compose(layers,area.width,area.height,composed_);
     upload(composed_,area.width,area.height);
 }
@@ -542,7 +544,44 @@ class Audio final : public SdlAudioOutput {
 #endif
 };
 }
-std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options) {return std::make_unique<Audio>(options);}
+#ifdef _WIN32
+namespace {
+// Feed the original Windows quad endpoint instead of folding the two sound
+// board buses into the SDL stereo stream. The native output supplies the
+// speaker mask, so Windows can map or downmix for the selected endpoint.
+class WindowsQuadAudio final : public SdlAudioOutput {
+    std::unique_ptr<host::AudioOutput> device=host::make_audio_output();
+    unsigned volume=100;
+    std::vector<short> scaled;
+public:
+    WindowsQuadAudio() {std::cout<<"Audio: native WASAPI quad (FL/FR/BL/BR)"<<std::endl;}
+    unsigned channels() const override {return device->channels();}
+    void set_volume(unsigned percent) override {volume=std::min(percent,100u);}
+    void submit(std::span<const short> samples) override {
+        if(volume!=100) {
+            scaled.resize(samples.size());
+            attenuate_output(samples,scaled,volume);
+            samples=scaled;
+        }
+        device->submit(samples);
+    }
+    void silence() override {device->silence();}
+    void drain() override {device->drain();}
+#if SR_DIAGNOSTICS
+    host::AudioOutputStats stats() const override {return device->stats();}
+    std::wstring device_name() const override {return device->device_name();}
+#endif
+};
+}
+#endif
+std::unique_ptr<SdlAudioOutput> make_sdl_audio(const Options& options,bool windows_quad) {
+#ifdef _WIN32
+    if(windows_quad)return std::make_unique<WindowsQuadAudio>();
+#else
+    (void)windows_quad;
+#endif
+    return std::make_unique<Audio>(options);
+}
 BezelArtwork load_bezel_artwork(const std::filesystem::path& file) {
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>;
     Surface source(SDL_LoadBMP(file.string().c_str()),SDL_FreeSurface);

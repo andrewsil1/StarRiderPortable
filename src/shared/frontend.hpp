@@ -2,6 +2,7 @@
 #include "host.hpp"
 #include "video_background.hpp"
 #include "disc_sampling.hpp"
+#include "rf_bundle.hpp"
 #include <algorithm>
 #include <stdexcept>
 
@@ -28,6 +29,23 @@ class FieldRenderer {
             source_=std::make_shared<const std::vector<std::uint32_t>>(decoded);
         video_background(decoded, r, background_);
         frame_ = r.frame; displacement_ = r.displacement; expanded_ = r.expanded;
+    }
+    // Diagnostic full-raster preview only. RF cabinet road/rearview cropping
+    // has a different coordinate map; don't apply the legacy Xvid calibration
+    // or the fixed-size GPU textures to this frame.
+    void preview_rf_raster(const std::vector<std::uint32_t>& decoded) {
+        constexpr auto width = media::RfBundle::width, height = media::RfBundle::height;
+        if (decoded.size() != std::size_t(width)*height)
+            throw std::runtime_error("Invalid RF preview raster");
+        for (int y=0; y<output_height; ++y) {
+            const auto sy=(2*y+1)*height/(2*output_height);
+            for (int x=0; x<output_width; ++x) {
+                const auto sx=(2*x+1)*width/(2*output_width);
+                background_[std::size_t(y)*output_width+x]=decoded[std::size_t(sy)*width+sx];
+            }
+        }
+        source_.reset();
+        frame_=-1;
     }
     void composite(std::vector<std::uint32_t>& pixels) {composite(pixels,capture_overlay());}
     void composite(std::vector<std::uint32_t>& pixels,const OverlaySnapshot& overlay) {

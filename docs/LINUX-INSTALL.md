@@ -141,10 +141,9 @@ and [RetroPie ES config/theme lookup](https://github.com/RetroPie/EmulationStati
 
 ## Prepared media and filter defaults
 
-Generate final cleaned media on a desktop from the original AVI using the
-[one-step production cleaner](VIDEO-CLEANUP.md), or supply its complete verified
-MP4 plus four sidecars. The cleaner generates its own global reference; manual
-reference preparation is optional. Offline NumPy/OpenCV dependencies are not
-runtime prerequisites. Normal auto sampling selects bilinear on ARM Linux and
+Supply the indexed MP4 with embedded field metadata, or a legacy MP4 plus four matching sidecars. See
+[standalone media status](PRODUCTION-VIDEO.md#media-preparation) before preparing
+new media. Offline NumPy/OpenCV dependencies are not runtime prerequisites.
+Normal auto sampling selects bilinear on ARM Linux and
 cached cubic on x86 Linux. `video-filter = cubic|bilinear|none` overrides it;
 none restores legacy CPU/nearest sampling and is never automatic.

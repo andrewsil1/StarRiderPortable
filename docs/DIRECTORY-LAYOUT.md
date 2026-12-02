@@ -29,10 +29,8 @@ The C++ build uses checked-in
 sources and vendored MAME files.
 `tests/fixtures/occlusion-inputs.bin` contains input actions, not game ROMs or media.
 
-Production media preparation uses `tools/prepare_pattern_video.py` and
-`tools/video_cleanup.py`, with capture-specific painted-road geometry in
-`tools/road_protection.py`. See [media preparation](VIDEO-CLEANUP.md) and
-[playback filtering](PRODUCTION-VIDEO.md).
+See [standalone media status and playback filtering](PRODUCTION-VIDEO.md)
+for the external asset requirements and status of the RF-derived workflow.
 
 Keep the copyright notices, license files and pinned-source manifests supplied
 under `third_party/`. See [third-party notices](../THIRD-PARTY-NOTICES.md) for retained adaptations.

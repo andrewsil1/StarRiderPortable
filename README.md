@@ -28,7 +28,8 @@ that track will not work. Supply the MP4 and game ROMs separately; neither
 is included in this repository.
 
 For the indexed path, start the native executable with
-`--assets /path/to/assets --rf-media /path/to/disc.mp4 --no-save`.
+`--assets /path/to/assets --rf-media /path/to/disc.mp4`.
+Normal play saves NVRAM; replay, recording and metrics require `--no-save`.
 On Linux, use `--renderer opengles2` or `--renderer opengl`.
 To select the tested transport and rendering paths, set
 `SR_EXPERIMENT_RF_V10`, `SR_EXPERIMENT_RF_SEARCH_ACK`,

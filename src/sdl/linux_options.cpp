@@ -333,7 +333,7 @@ Controls:
   --background-input          Explicitly allow controls without window focus
 
 Indexed LaserDisc media:
-  --rf-media FILE            Indexed 720x524 MP4; requires --no-save and GL/GLES
+  --rf-media FILE            Indexed 720x524 MP4; requires GL/GLES
   --rf-record FILE           Record control inputs from a cold start
 
 State and startup:

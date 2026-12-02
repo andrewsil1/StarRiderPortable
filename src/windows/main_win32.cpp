@@ -131,8 +131,12 @@ int wmain(int argc, wchar_t **argv) {
         const bool rf=!runtime.rf_media.empty();
         if(!rf && (!runtime.rf_replay.empty() || !runtime.rf_metrics.empty() || !runtime.rf_record.empty() || runtime.rf_warmup))
             throw std::invalid_argument("RF replay, warmup and metrics require --rf-media");
-        if(rf && (!runtime.no_save || settings.legacy.size()!=1))
-            throw std::invalid_argument("RF media requires --no-save and normal playback");
+        if (rf && settings.legacy.size() != 1)
+            throw std::invalid_argument("RF media requires normal playback");
+        // Automated input and timing runs must not change the player's NVRAM.
+        if (rf && !runtime.no_save
+            && (!runtime.rf_replay.empty() || !runtime.rf_record.empty() || !runtime.rf_metrics.empty()))
+            throw std::invalid_argument("RF replay, recording and metrics require --no-save");
         if(!runtime.rf_record.empty() && (runtime.rf_warmup || !runtime.nvram_explicit ||
                                          std::filesystem::exists(runtime.nvram)))
             throw std::invalid_argument("RF recording requires cold NVRAM at a new --nvram path and no warmup");
@@ -222,7 +226,7 @@ int wmain(int argc, wchar_t **argv) {
 #if !SR_DIAGNOSTICS
         if (argc != 2) throw std::runtime_error("Release accepts only ASSET_DIRECTORY");
 #endif
-        sr::load(assets,rf || runtime.nvram_explicit ? runtime.nvram : std::filesystem::path{});
+        sr::load(assets, (rf && runtime.no_save) || runtime.nvram_explicit ? runtime.nvram : std::filesystem::path{});
 
 #if SR_DIAGNOSTICS
         const bool captured_data = argc > 2 && std::wstring(argv[2]) == L"--disc-data";
@@ -601,7 +605,7 @@ int wmain(int argc, wchar_t **argv) {
                     if(!rf_replay.empty())in=sr::rf_replay_input(rf_replay,unsigned(field)+runtime.rf_warmup);
                     return in;
                 };
-                sr::StartupCache cache(runtime.nvram,runtime.startup_cache && !runtime.real_time_startup && !runtime.no_save
+                sr::StartupCache cache(runtime.nvram,!rf && runtime.startup_cache && !runtime.real_time_startup && !runtime.no_save
                     SR_DIAGNOSTIC(&& !playback && !legacy_playback && !compatibility_timing && !no_inhibition && !captured_data));
                 std::optional<sr::PreparedField> cached_field;
                 sr::FieldWorker worker([&](sr::Input input) {

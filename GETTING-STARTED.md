@@ -25,8 +25,7 @@ already present. See [artwork provenance](artwork/PROVENANCE.md) and the
 [asset checklist](#asset-checklist).
 
 Use an external directory such as `C:/games/starrider-assets`. Put the indexed
-MP4 wherever you keep your media and pass its path with `--rf-media` and
-`--no-save`. The MP4 already contains the field data. See the
+MP4 wherever you keep your media and pass its path with `--rf-media`. The MP4 already contains the field data. See the
 [indexed launch instructions](README.md#indexed-laserdisc-media).
 
 Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
@@ -99,7 +98,7 @@ Credit requirements depend on the ROM adjustments/NVRAM.
 Supply the ROMs, artwork, and complete verified media bundle described in the
 [asset checklist](#asset-checklist). Use an external directory, for example
 `/home/arcade/games/starrider-assets` (replace `arcade` with your user).
-Pass the indexed MP4 path with `--rf-media`, `--no-save` and
+Pass the indexed MP4 path with `--rf-media` and
 `--renderer opengles2` (or `opengl`). The field data is already in the MP4.
 See the [indexed launch instructions](README.md#indexed-laserdisc-media).
 

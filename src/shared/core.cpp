@@ -1105,6 +1105,9 @@ void save(const std::filesystem::path &p) {
         throw std::runtime_error("Cannot save NVRAM");
     for (int n = 0; n < 1024; ++n)
         f.put(char(nvram[n]));
+    f.close();
+    if (!f)
+        throw std::runtime_error("Cannot finish saving NVRAM");
 }
 int program_counter() {
     if(main_mame) return main_mame->registers().pc;

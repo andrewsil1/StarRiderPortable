@@ -61,11 +61,14 @@ SDL creates missing save parents. An absent SDL save is seeded from asset NVRAM.
 
 | Option | Meaning |
 | --- | --- |
-| --rf-media FILE | Indexed 720×524 H.264/AAC MP4 with embedded Star Rider field metadata. Requires --no-save and normal playback. On SDL select opengles2 or opengl. |
+| --rf-media FILE | Indexed 720×524 H.264/AAC MP4 with embedded Star Rider field metadata. Use normal playback; on SDL select opengles2 or opengl. Settings and scores save to NVRAM on exit. |
 | --rf-record FILE | Record consumed control inputs from a cold start. Requires a separate, explicitly named NVRAM path that does not already exist. |
 | --rf-replay FILE | Play back a recorded control stream. |
 | --rf-warmup N | Advance N replay fields before counting the run. Requires --rf-replay. |
 | --rf-metrics FILE | Write field timing or picture diagnostics. Requires a bounded --frames run. |
+
+Indexed replay, recording and metrics require `--no-save`.
+The indexed player does not use the legacy startup checkpoint cache.
 
 ## Display and overlays
 

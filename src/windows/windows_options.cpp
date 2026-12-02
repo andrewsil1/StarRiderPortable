@@ -113,7 +113,7 @@ Help and configuration:
   --no-config               Skip config; last file-selection control wins
   --assets DIRECTORY        Game data; also accepted as positional ASSETS
 Indexed LaserDisc media:
-  --rf-media FILE --no-save Play indexed 720x524 MP4
+  --rf-media FILE           Play indexed 720x524 MP4
   --rf-record FILE          Record control inputs from a cold start
 
 State and startup:

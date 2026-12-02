@@ -73,8 +73,11 @@ int main(int argc,char** argv) {
         if(!options.rf_record.empty() && (options.rf_warmup SR_DIAGNOSTIC(|| options.warmup) ||
             !options.nvram_explicit || std::filesystem::exists(options.nvram)))
             throw std::invalid_argument("RF recording requires cold NVRAM at a new --nvram path and no warmup");
-        if(rf && !options.no_save)
-            throw std::invalid_argument("RF qualification requires --no-save");
+        // Automated input and timing runs must not change the player's NVRAM.
+        if (rf && !options.no_save
+            && (!options.rf_replay.empty() || !options.rf_record.empty() || !options.rf_metrics.empty()
+                SR_DIAGNOSTIC(|| !options.replay.empty() || !options.metrics.empty() || options.warmup)))
+            throw std::invalid_argument("RF replay, recording and metrics require --no-save");
         if(options.help) {std::cout<<usage();return 0;}
         if(options.list_drivers) {list_drivers();return 0;}
         sr::WorkerPartition partition(options.worker_affinity && !options.test_inputs && !options.list_devices);
@@ -114,7 +117,8 @@ int main(int argc,char** argv) {
         }
         // Seed a new per-user state location from the supplied asset NVRAM,
         // preserving the established startup configuration on first launch.
-        sr::load(options.assets,rf || std::filesystem::exists(options.nvram) ? options.nvram : std::filesystem::path{});
+        const bool use_nvram_path = (rf && options.no_save) || std::filesystem::exists(options.nvram);
+        sr::load(options.assets, use_nvram_path ? options.nvram : std::filesystem::path{});
         sr::use_disc_sync_timing();
         sr::SoundBoard sound(options.assets);sr::connect_sound(&sound);
         struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;

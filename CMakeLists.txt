@@ -261,16 +261,7 @@ endif()
 
 # Development executables are available only in Debug. Keep pure policy/device
 # checks usable against Release; never link an instrumented core into Release.
-add_executable(manchester_checks tests/manchester_checks.cpp)
-target_link_libraries(manchester_checks PRIVATE starrider_core)
-
-
-if(STARRIDER_ASSETS)
- add_test(NAME manchester_bus COMMAND manchester_checks "${STARRIDER_ASSETS}" CONFIGURATIONS Debug)
-endif()
-set(STARRIDER_DEBUG_TARGETS core_checks  master_scheduler_checks
-    manchester_probe manchester_checks  publication_probe occlusion_probe a141_probe
-    rearm_probe
+set(STARRIDER_DEBUG_TARGETS core_checks master_scheduler_checks rearm_probe
     sync_field_checks mame_sound_checks sound_checks disc_sync_checks
       presentation_policy_checks disc_media_checks peripheral_timing_checks )
 set(starrider_debug_dependencies)

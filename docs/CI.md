@@ -42,14 +42,15 @@ outside the repository as described in [the layout guide](DIRECTORY-LAYOUT.md).
 This configuration prevents asset-backed tests from being registered; it is
 not a content scanner and does not prevent someone from committing game data.
 
-`sync_inputs`, `master_scheduler`, `sync_fields`, `disc_sync_default` and
-`manchester_bus` now follow the other integration tests: they register only
-when `STARRIDER_ASSETS` is nonempty. The latter four retain their Debug-only
-selection. A nonempty nonexistent directory is a configuration error; an
+`sync_inputs`, `master_scheduler`, `sync_fields` and `disc_sync_default`
+register only when `STARRIDER_ASSETS` is nonempty. The latter three run in
+Debug only. A nonempty nonexistent directory is a configuration error. An
 existing directory still registers the tests, so missing or invalid ROMs fail
 instead of silently dropping integration coverage. Empty assets intentionally
 omit the complete `sync_inputs` test, including its initial pure policy assertions.
 `startup_policy` remains registered and checks policy without assets.
+`disc_data_publication` checks the indexed Manchester receiver’s pending writes
+and checkpoint restore without assets in both configurations.
 
 ## Coverage and limits
 

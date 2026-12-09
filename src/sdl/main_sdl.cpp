@@ -137,7 +137,7 @@ int main(int argc,char** argv) {
         }
         const auto bezel=load_bezel_artwork(sr::preferred_bezel_path(options.assets/"frontal"));bool hide_bezel=options.no_bezel;
         const auto display_bezel=bezel.pixels;
-        sr::RfPresentation rf_presentation;
+        sr::RfPresentation rf_presentation(options.deinterlace);
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
         sr::Startup startup(options.real_time_startup);
         sr::StartupCache cache(options.nvram,options.startup_cache && !options.real_time_startup && !options.no_save);
@@ -172,7 +172,7 @@ int main(int argc,char** argv) {
                     rf_presentation.prime_startup(media,captured.rf);
                     seed_rf_at_startup=false;
                 }
-                rf_presentation.update(*result.layers,media,captured.rf.back(),request,captured.ordinal+options.rf_warmup);
+                rf_presentation.update(*result.layers,media,captured.rf.back(),request);
                 const auto& effects=captured.field.effects;
                 if(!result.accelerating)result.pcm=media.audio(request.frame,request.step,effects,
                     {request.transport_enabled,request.seek,unsigned(effects.size())});

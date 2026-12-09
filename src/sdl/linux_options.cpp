@@ -37,8 +37,37 @@ std::vector<int> calibration(const std::string& text,unsigned count) {
     return values;
 }
 }
+std::size_t apply_deinterlace_option(DeinterlaceOptions& options,std::span<const std::string> args) {
+    if(args.empty())return 0;
+    const std::string_view arg=args.front();
+    const auto equal=arg.find('=');
+    const auto name=arg.substr(0,equal);
+    if(name!="--deinterlace_mode" && name!="--rolling_gain" && name!="--adaptive_fade")return 0;
+
+    const bool separate=equal==std::string_view::npos;
+    if(separate && (args.size()<2 || args[1].starts_with("--")))
+        throw std::invalid_argument("Missing value for "+std::string(name));
+    const std::string_view value=separate ? std::string_view(args[1]) : arg.substr(equal+1);
+    if(name=="--deinterlace_mode") {
+        if(value=="matched-weave")options.mode=DeinterlaceMode::matched_weave;
+        else if(value=="rolling-weave")options.mode=DeinterlaceMode::rolling_weave;
+        else throw std::invalid_argument("--deinterlace_mode expects matched-weave or rolling-weave");
+    } else if(name=="--rolling_gain") {
+        float gain=0;
+        const auto [end,error]=std::from_chars(value.data(),value.data()+value.size(),gain);
+        if(error!=std::errc{} || end!=value.data()+value.size() || !std::isfinite(gain) || gain<0 || gain>1)
+            throw std::invalid_argument("--rolling_gain expects a number from 0.0 through 1.0");
+        options.rolling_gain=gain;
+    } else {
+        if(value!="true" && value!="false")throw std::invalid_argument("--adaptive_fade expects true or false");
+        options.adaptive_fade=value=="true";
+    }
+    return separate ? 2 : 1;
+}
 void apply_options(Options& options,const std::vector<std::string>& args) {
     for(std::size_t i=0;i<args.size();++i) {
+        const auto consumed=apply_deinterlace_option(options.deinterlace,std::span(args).subspan(i));
+        if(consumed) {i+=consumed-1;continue;}
         const auto& arg=args[i];
         const auto value=[&]() -> const std::string& {
             if(++i==args.size())throw std::invalid_argument("Missing value for "+arg);
@@ -323,6 +352,9 @@ Controls:
 
 Indexed LaserDisc media:
   --rf-media FILE            Indexed 720x524 MP4; requires GL/GLES
+  --deinterlace_mode matched-weave|rolling-weave  Default: matched-weave
+  --rolling_gain 0.0-1.0     Retained-field gain in rolling weave (default 0.8)
+  --adaptive_fade true|false Restore retained-field brightness after settling (default false)
   --rf-record FILE           Record control inputs from a cold start
 
 State and startup:

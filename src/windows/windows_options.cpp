@@ -68,6 +68,9 @@ Help and configuration:
   --assets DIRECTORY        Game data; also accepted as positional ASSETS
 Indexed LaserDisc media:
   --rf-media FILE           Play indexed 720x524 MP4
+  --deinterlace_mode matched-weave|rolling-weave  Default: matched-weave
+  --rolling_gain 0.0-1.0    Retained-field gain in rolling weave (default 0.8)
+  --adaptive_fade true|false Restore retained-field brightness after settling (default false)
   --rf-record FILE          Record control inputs from a cold start
 
 State and startup:

@@ -7,7 +7,8 @@ asset directory. Use `--rf-media FILE` for another indexed file.
 
 The decoded picture retains the disc's two fields. The presenter waits for
 consecutive valid A and B fields of the same picture and applies one road
-transform to both. The road and rearview use separate mappings. OpenGL ES,
+transform to both by default. Rolling weave is available through the
+[deinterlacing options](OPTIONS.md#deinterlacing). The road and rearview use separate mappings. OpenGL ES,
 OpenGL and Direct3D sample the selected source line directly. Overlay coverage
 and bezel filtering operate independently at the final viewport size.
 

@@ -30,7 +30,8 @@ order. Each config line is `option-name = value`, without the leading `--`.
 Every option below has that config equivalent except `--config`, `--no-config`,
 `-h`, `/?` and positional assets. No nested config files. Nonboolean CLI values
 are separate arguments (`--frames 120`, not `--frames=120`). Boolean switches
-accept a bare flag or `=on` / `=off`; config booleans require lowercase `on`/`off`.
+accept a bare flag or `=on` / `=off`. In config files, those switches take
+lowercase `on` or `off`. The `adaptive_fade` option takes `true` or `false`.
 `--vsync` is a value option: use `--vsync on` or `vsync = on`.
 
 UTF-8, optional BOM and CRLF are accepted. Option names and enum values are
@@ -69,6 +70,20 @@ SDL creates missing save parents. An absent SDL save is seeded from asset NVRAM.
 
 Indexed replay, recording and metrics require `--no-save`.
 Normal indexed playback can use the startup checkpoint cache.
+
+### Deinterlacing
+
+Use these options on Windows and SDL. Set the corresponding keys in the config
+file or pass command-line options to override them for one run. The headless
+host accepts the same command-line options after `ASSETS FIELDS [RF_REPLAY]`.
+
+| Command line | Config key | Values and behavior |
+| --- | --- | --- |
+| `--deinterlace_mode MODE` | `deinterlace_mode` | `matched-weave` by default. Weaves two fields from the same picture using the latest steering geometry for both. `rolling-weave` updates one field at a time and retains the other field with its original geometry. |
+| `--rolling_gain GAIN` | `rolling_gain` | `0.0` through `1.0`, default `0.8`. Controls the retained field’s linear-light gain in rolling weave. `0.0` makes it black and `1.0` keeps full brightness. |
+| `--adaptive_fade true\|false` | `adaptive_fade` | Defaults to `false`. When `true`, rolling weave raises the retained field’s gain toward full brightness once the picture and geometry settle. |
+
+`rolling_gain` and `adaptive_fade` affect only `rolling-weave`.
 
 ## Display and overlays
 

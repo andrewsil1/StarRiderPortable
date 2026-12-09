@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "rf_presentation.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -60,6 +61,28 @@ int main(int argc, char **argv) {
         }
         if(completed!=24024 || physical.output_stats().rendered_samples!=completed)
             throw std::runtime_error("Physical-field cumulative media accounting");
+
+        sr::RfPresentation matched({sr::DeinterlaceMode::matched_weave,0.f,true});
+        sr::DisplayLayers layers;
+        matched.update(layers,dry,{2,3939,170,true,true},{});
+        matched.update(layers,dry,{3,3939,180,true,true},{});
+        if(!layers.disc_source || layers.rf_rolling || layers.rf_light_gain!=std::array{1.f,1.f} ||
+           layers.rf_pair->field[0].pan!=180 || layers.rf_pair->field[1].pan!=180)
+            throw std::runtime_error("Matched weave changed with rolling-only options");
+
+        sr::RfPresentation rolling({sr::DeinterlaceMode::rolling_weave,0.25f,true});
+        rolling.prime_startup(dry,{{{2,3939,170,true,true},{3,3939,180,true,true},{4,3939,170,true,true}}});
+        layers={};
+        rolling.update(layers,dry,{4,3939,170,true,true},{});
+        if(!layers.rf_rolling || !layers.rf_rolling_sources[0] || !layers.rf_rolling_sources[1] ||
+           layers.rf_light_gain!=std::array{1.f,0.25f} || layers.rf_pair->field[1].pan!=180)
+            throw std::runtime_error("Startup priming lost rolling weave options or scan geometry");
+        for(unsigned epoch=5;epoch<=9;++epoch) {
+            layers={};
+            rolling.update(layers,dry,{epoch,3939,epoch%2 ? 180u : 170u,true,true},{});
+        }
+        if(layers.rf_light_gain!=std::array{1.f,1.f})
+            throw std::runtime_error("Adaptive fade did not restore retained-field brightness");
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         result = 1;

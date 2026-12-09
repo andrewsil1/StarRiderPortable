@@ -1,14 +1,12 @@
 #pragma once
 #include "core.hpp"
+#include "deinterlace_options.hpp"
 #include "display_layers.hpp"
 #include "media.hpp"
 #include "rf_bundle.hpp"
 #include "cabinet_controls.hpp"
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
 #include <fstream>
-#include <iostream>
 #include <iterator>
 #include <string_view>
 
@@ -135,40 +133,26 @@ inline void load_indexed_rf(const Media& media) {
 // This state belongs to the preparation stage, not the board or graphics
 // worker. Queued display layers keep both the pixels and their scan-time pan.
 class RfPresentation {
+    DeinterlaceOptions options;
     sr::RfScannedField first_rf;
     sr::RfDisplayPair rf_pair;
-    bool rolling=false;
-    float old_field_gain=1.f;
     decltype(sr::DisplayLayers::rf_rolling_sources) rolling_sources{};
     std::array<int,2> rolling_picture{-1,-1};
     std::optional<std::uint64_t> rolling_epoch;
-    bool adaptive_fade=false;
     unsigned steady_fields=0;
     static constexpr unsigned fade_settle_fields=4, fade_ramp_fields=2;
-    bool observe_fade=false;
     int picture_rf=-1;
     std::shared_ptr<const std::vector<std::uint32_t>> source_rf;
 public:
-    RfPresentation() {
-        if(const auto* fade_option=std::getenv("SR_EXPERIMENT_RF_ROLLING_GAIN")) {
-            rolling=true;
-            char* end=nullptr;
-            old_field_gain=std::strtof(fade_option,&end);
-            if(end==fade_option || *end || !std::isfinite(old_field_gain) ||
-               old_field_gain<0.f || old_field_gain>1.f)
-                throw std::runtime_error("RF rolling gain must be between 0 and 1");
-        }
-        adaptive_fade=rolling && std::getenv("SR_EXPERIMENT_RF_ADAPTIVE_FADE");
-        observe_fade=adaptive_fade && std::getenv("SR_EXPERIMENT_RF_FADE_READBACK");
-    }
+    explicit RfPresentation(DeinterlaceOptions settings={}) : options(settings) {}
 
     void prime_startup(Media& media,const std::array<RfScannedField,3>& scans) {
         // Resume from adjacent scan history rather than the intermittent
         // previews shown during accelerated boot. The caller draws scans[2].
-        *this=RfPresentation{};
+        *this=RfPresentation{options};
         DisplayLayers unused;
-        update(unused,media,scans[0],{},0);
-        update(unused,media,scans[1],{},0);
+        update(unused,media,scans[0],{});
+        update(unused,media,scans[1],{});
     }
 
     // The board has already scanned this field. Standard weave waits for
@@ -177,7 +161,8 @@ public:
     // scanned road geometry. Rolling weave refreshes one parity at a time
     // and can fade the retained field.
     void update(DisplayLayers& layers,Media& media,const RfScannedField& f,
-                const VideoRequest& request,unsigned ordinal) {
+                const VideoRequest& request) {
+        const bool rolling=options.mode==DeinterlaceMode::rolling_weave;
         if(rolling) {
             // A lost video interval must not leave the last picture
             // glowing after recovery. Never touch transport or SRAM.
@@ -188,7 +173,7 @@ public:
             if(!f.valid)steady_fields=0;
             if(f.valid) {
                 const unsigned p=f.epoch&1;
-                if(adaptive_fade) {
+                if(options.adaptive_fade) {
                     const auto& previous=rf_pair.field[p];
                     // Compare each parity with its own geometry. An A/B
                     // difference that's already present in the held image
@@ -238,13 +223,10 @@ public:
             layers.rf_rolling=true;
             layers.rf_rolling_sources=rolling_sources;
             if(f.valid) {
-                auto gain=old_field_gain;
-                if(adaptive_fade && steady_fields>fade_settle_fields)
+                auto gain=options.rolling_gain;
+                if(options.adaptive_fade && steady_fields>fade_settle_fields)
                     gain+=(1.f-gain)*float(steady_fields-fade_settle_fields)/float(fade_ramp_fields);
                 layers.rf_light_gain[(f.epoch&1)^1]=gain;
-                if(observe_fade)std::cout<<"RF_FADE_FIELD "<<ordinal
-                    <<' '<<f.picture<<' '<<(f.epoch&1)<<' '<<f.pan<<' '<<f.expand
-                    <<' '<<steady_fields<<' '<<gain<<std::endl;
             }
         }
         // The current pair always has priority over a transport hint.

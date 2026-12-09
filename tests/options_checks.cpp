@@ -43,6 +43,33 @@ int main(int argc,char** argv) {
         require(!defaults.prepare_ahead && defaults.worker_affinity,"Linux pipeline defaults");
         require(!defaults.real_time_startup,"Fast startup is the default");
         require(defaults.startup_cache,"Startup cache is the default");
+        {
+            using sr::DeinterlaceMode;
+            TemporaryConfig config;
+            config.write("deinterlace_mode = rolling-weave\nrolling_gain = 0.25\nadaptive_fade = true\n");
+            for(bool windows:{false,true}) {
+                const auto parse=[&](std::vector<std::string> args) {
+                    return windows ? sr::windows_host::parse_options(args).runtime : parse_options(args);
+                };
+                const auto implicit=parse({"--no-config","--test-inputs"}).deinterlace;
+                require(implicit.mode==DeinterlaceMode::matched_weave && implicit.rolling_gain==0.8f &&
+                        !implicit.adaptive_fade,"Deinterlace defaults");
+                const auto configured=parse({"--config",config.path.string(),"--test-inputs"}).deinterlace;
+                require(configured.mode==DeinterlaceMode::rolling_weave && configured.rolling_gain==0.25f &&
+                        configured.adaptive_fade,"Deinterlace config values");
+                const auto overridden=parse({"--config",config.path.string(),"--deinterlace_mode=matched-weave",
+                                             "--rolling_gain","0","--adaptive_fade=false","--test-inputs"}).deinterlace;
+                require(overridden.mode==DeinterlaceMode::matched_weave && overridden.rolling_gain==0.f &&
+                        !overridden.adaptive_fade,"Deinterlace CLI overrides config");
+                for(const auto* invalid:{"--deinterlace_mode=bob","--rolling_gain=-0.01","--rolling_gain=1.01",
+                                        "--rolling_gain=nan","--rolling_gain=0.5x","--adaptive_fade=on","--adaptive_fade"}) {
+                    bool rejected=false;
+                    try {parse({"--no-config","--test-inputs",invalid});}
+                    catch(const std::invalid_argument&) {rejected=true;}
+                    require(rejected,"Invalid deinterlace option accepted");
+                }
+            }
+        }
         require(!parse_options({"--no-config","--test-inputs","--startup-cache=off"}).startup_cache,"Disable startup cache");
         require(parse_options({"--no-config","--test-inputs","--real-time-startup"}).real_time_startup,"Real-time startup CLI");
         require(sr::windows_host::parse_options({"--no-config","--test-inputs","--real-time-startup","--frames","3"}).runtime.real_time_startup,"Windows real-time startup flag preserves following option");

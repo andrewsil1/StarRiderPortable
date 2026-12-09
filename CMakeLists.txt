@@ -315,7 +315,7 @@ if(WIN32 AND FFmpeg_RUNTIME_DLLS)
 endif()
 
 add_executable(starrider_headless tools/headless_host.cpp)
-target_link_libraries(starrider_headless PRIVATE starrider_core starrider_media)
+target_link_libraries(starrider_headless PRIVATE starrider_core starrider_media starrider_options)
 if(STARRIDER_ASSETS)
  add_test(NAME headless_host COMMAND starrider_headless "${STARRIDER_ASSETS}" 64)
 endif()

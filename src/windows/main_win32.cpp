@@ -209,7 +209,7 @@ int wmain(int argc, wchar_t **argv) {
 
         sr::FieldPacer pacer(true,std::chrono::milliseconds(100));
         FrameWaiter waiter;
-        sr::RfPresentation rf_presentation;
+        sr::RfPresentation rf_presentation(runtime.deinterlace);
         std::array<sr::RfScannedField,3> scanned_rf{};
         sr::Startup startup(runtime.real_time_startup);
         bool seed_rf_at_startup=!runtime.real_time_startup;
@@ -267,7 +267,7 @@ int wmain(int argc, wchar_t **argv) {
                     rf_presentation.prime_startup(media,scanned_rf);
                     seed_rf_at_startup=false;
                 }
-                rf_presentation.update(layers,media,scanned_rf.back(),request,unsigned(tick-1)+runtime.rf_warmup);
+                rf_presentation.update(layers,media,scanned_rf.back(),request);
                 return layers;
             };
             auto submit_next_input=[&] {

@@ -1,7 +1,6 @@
 #include "presenter_d3d11.hpp"
 #include "display_geometry.hpp"
 #include "presentation_mailbox.hpp"
-#include "video_background.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -47,73 +46,13 @@ float4 ps(Vertex v) : SV_TARGET { return image.Sample(pixels, v.uv); }
 Texture2D overlay : register(t1);
 Texture2D bezel : register(t2);
 Texture2D disc : register(t3);
-Texture2D vertical_disc : register(t4);
 Texture2D rf_other : register(t5);
 SamplerState coverage : register(s1);
 cbuffer Display : register(b0) { float4 geometry; float4 options; float4 video; float4 rf_pan; float4 rf_field; float4 rf_gain; }
-float cubic_weight(float t) {
-    t=abs(t);const float a=-0.75;
-    return t<=1 ? (a+2)*t*t*t-(a+3)*t*t+1 : (t<2 ? a*t*t*t-5*a*t*t+8*a*t-4*a : 0);
-}
-float4 disc_texel(int2 p,int4 bounds) {return disc.Load(int3(clamp(p,bounds.xy,bounds.zw),0));}
-float4 smooth_disc(float2 p,int4 bounds) {
-    int2 base=int2(floor(p));float2 f=frac(p);float4 sum=0;
-    [unroll]for(int y=-1;y<=2;++y) {
-        [unroll]for(int x=-1;x<=2;++x)
-            sum+=disc_texel(base+int2(x,y),bounds)*cubic_weight(x-f.x)*cubic_weight(y-f.y);
-    }
-    float4 a=disc_texel(base,bounds),b=disc_texel(base+int2(1,0),bounds);
-    float4 c=disc_texel(base+int2(0,1),bounds),d=disc_texel(base+int2(1,1),bounds);
-    return clamp(sum,min(min(a,b),min(c,d)),max(max(a,b),max(c,d)));
-}
-float4 cubic_coefficients(float t) {
-    float t2=t*t,t3=t2*t;
-    return float4(-0.75*t+1.5*t2-0.75*t3,1-2.25*t2+1.25*t3,
-                  0.75*t+1.5*t2-1.25*t3,-0.75*t2+0.75*t3);
-}
-float4 vertical_cubic(Vertex v) : SV_TARGET {
-    float logical_y=v.position.y*480.0/geometry.y;
-    bool road=logical_y<333;
-    float p=logical_y*520.0/480.0+(road?-25.0:-26.0)-0.5;
-    int base=int(floor(p)),x=int(v.position.x);
-    int4 bounds=int4(0,road?0:336,759,road?335:454);
-    float4 w=cubic_coefficients(frac(p));
-    return disc_texel(int2(x,base-1),bounds)*w.x+disc_texel(int2(x,base),bounds)*w.y
-          +disc_texel(int2(x,base+1),bounds)*w.z+disc_texel(int2(x,base+2),bounds)*w.w;
-}
-float4 smooth_cached_disc(float2 p,int4 bounds,int row) {
-    int2 base=int2(floor(p));float4 w=cubic_coefficients(frac(p.x));
-    float4 sum=vertical_disc.Load(int3(clamp(base.x-1,bounds.x,bounds.z),row,0))*w.x
-              +vertical_disc.Load(int3(clamp(base.x,bounds.x,bounds.z),row,0))*w.y
-              +vertical_disc.Load(int3(clamp(base.x+1,bounds.x,bounds.z),row,0))*w.z
-              +vertical_disc.Load(int3(clamp(base.x+2,bounds.x,bounds.z),row,0))*w.w;
-    float4 a=disc_texel(base,bounds),b=disc_texel(base+int2(1,0),bounds);
-    float4 c=disc_texel(base+int2(0,1),bounds),d=disc_texel(base+int2(1,1),bounds);
-    return clamp(sum,min(min(a,b),min(c,d)),max(max(a,b),max(c,d)));
-}
-float4 filtered_disc(float2 p,int4 bounds,int row,int method) {
-    if(method==2)return disc.SampleLevel(coverage,(clamp(p,float2(bounds.xy),float2(bounds.zw))+0.5)/float2(760,488),0);
-    return method==1?smooth_cached_disc(p,bounds,row):smooth_disc(p,bounds);
-}
-float4 layer_main(Vertex v,int method) {
+float4 layered(Vertex v) : SV_TARGET {
     float2 position=v.position.xy-geometry.zw;
     uint2 source=(2*uint2(position)+1)*uint2(640,480)/(2*uint2(geometry.xy));
     float4 background=image.Load(int3(source,0));
-    // Only disc-video sampling changes, across the viewport or on the right
-    // in split mode. VGG coverage and bezel composition remain shared. Sample the immutable
-    // original texture at final viewport centers, before 640x480 quantization.
-    if(options.y>0.5 && (options.z>0.5 || position.x>=geometry.x*0.5)) {
-        float2 logical=position*float2(640,480)/geometry.xy;
-        if(logical.y>=23 && logical.y<333) {
-            float sx=(logical.x-video.x)/video.y;
-            if(sx>=0 && sx<760)
-                background=filtered_disc(float2(sx,logical.y*520.0/480.0-25)-0.5,int4(0,0,759,335),int(position.y),method);
-        } else if(logical.x>=199 && logical.x<432 && logical.y>=334 && logical.y<444) {
-            float sx=219+(logical.x-199)*301.0/233.0;
-            float sy=336+logical.y*520.0/480.0-362;
-            background=filtered_disc(float2(sx,sy)-0.5,int4(219,336,519,454),int(position.y),method);
-        }
-    }
     // Exact area coverage for magnification: only the footprint crossing a
     // native-cell boundary blends. Ordinary bilinear filtering would soften
     // the whole cell. Transparent texels are premultiplied zero.
@@ -126,10 +65,6 @@ float4 layer_main(Vertex v,int method) {
     float4 frame=bezel.Load(int3(uint2(position),0));
     return options.x>0.5 ? color : float4(frame.rgb+color.rgb*(1-frame.a),1);
 }
-float4 layered(Vertex v) : SV_TARGET {return layer_main(v,1);}
-float4 layered_direct(Vertex v) : SV_TARGET {return layer_main(v,0);}
-float4 layered_bilinear(Vertex v) : SV_TARGET {return layer_main(v,2);}
-
 // The source is already field-aware. Sample the native RF aperture, then
 // place the foreground's two-row VGG cells over exactly that same crop.
 float4 rf_display(Vertex v) : SV_TARGET {
@@ -227,7 +162,7 @@ struct Renderer {
 #if SR_DIAGNOSTICS
     using Stats = Presenter::Stats;
 #endif
-    explicit Renderer(HWND window,sr::VideoFilter filter);
+    explicit Renderer(HWND window);
     bool present(const std::vector<std::uint32_t>& pixels,const sr::DisplayLayers* layers=nullptr,std::uint64_t field=0);
 #if SR_DIAGNOSTICS
     Stats stats() const;
@@ -245,19 +180,11 @@ struct Renderer {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11SamplerState> sampler;
-    ComPtr<ID3D11PixelShader> layered_ps,direct_ps,vertical_ps,bilinear_ps,rf_ps;
+    ComPtr<ID3D11PixelShader> layered_ps,rf_ps;
     ComPtr<ID3D11Texture2D> overlay_upload,bezel_upload;
     ComPtr<ID3D11ShaderResourceView> overlay_source,bezel_source;
     ComPtr<ID3D11SamplerState> coverage_sampler;
     ComPtr<ID3D11Buffer> display_constants;
-    ComPtr<ID3D11Texture2D> disc_upload;
-    ComPtr<ID3D11ShaderResourceView> disc_view;
-    std::shared_ptr<const std::vector<std::uint32_t>> uploaded_disc;
-    ComPtr<ID3D11Texture2D> vertical_texture;
-    ComPtr<ID3D11ShaderResourceView> vertical_source;
-    ComPtr<ID3D11RenderTargetView> vertical_target;
-    std::shared_ptr<const std::vector<std::uint32_t>> vertical_picture;
-    unsigned vertical_height=0;
     struct RfTexture {
         ComPtr<ID3D11Texture2D> texture;
         ComPtr<ID3D11ShaderResourceView> view;
@@ -287,10 +214,7 @@ struct Renderer {
     };
     std::array<RfTexture,2> rf_textures;
     const bool curved_bezel=std::getenv("SR_EXPERIMENT_RF_BEZEL_ARC")!=nullptr;
-    bool separable_disc=true;
-    sr::VideoFilter video_filter=sr::VideoFilter::cubic;
-    std::uint64_t vertical_passes=0;
-    SR_DIAGNOSTIC(ID3D11Query *probe_begin=nullptr,*probe_end=nullptr,*vertical_probe_begin=nullptr,*vertical_probe_end=nullptr;)
+    SR_DIAGNOSTIC(ID3D11Query *probe_begin=nullptr,*probe_end=nullptr;)
     sr::BezelCache bezel_cache;
     std::uint64_t uploaded_bezel_revision=0;
     std::vector<std::uint32_t> overlay_pixels;
@@ -341,51 +265,6 @@ struct Renderer {
         context->PSSetShaderResources(0, 1, &image);
         context->PSSetSamplers(0, 1, &filter);
         if(layers) {
-            const bool sample_disc=!rf && video_filter!=sr::VideoFilter::none && layers->disc_source;
-            if(sample_disc) {
-                if(layers->disc_source->size()!=760*488)throw std::runtime_error("Invalid experimental source picture");
-                if(!disc_upload) {
-                    D3D11_TEXTURE2D_DESC desc{};upload->GetDesc(&desc);desc.Width=760;desc.Height=488;
-                    check(device->CreateTexture2D(&desc,nullptr,&disc_upload));
-                    check(device->CreateShaderResourceView(disc_upload.Get(),nullptr,&disc_view));
-                }
-                if(uploaded_disc!=layers->disc_source) {
-                    D3D11_MAPPED_SUBRESOURCE data{};
-                    check(context->Map(disc_upload.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&data));
-                    for(unsigned y=0;y<488;++y)memcpy(static_cast<unsigned char*>(data.pData)+y*data.RowPitch,
-                        layers->disc_source->data()+y*760,760*4);
-                    context->Unmap(disc_upload.Get(),0);uploaded_disc=layers->disc_source;
-                }
-            }
-            if(sample_disc && video_filter==sr::VideoFilter::cubic && separable_disc && layers->disc_source && (vertical_picture!=layers->disc_source || vertical_height!=area.height)) {
-                // The graphics owner alone creates and fills the cache. Keep
-                // signed cubic values in FP32 and defer the original 2D range
-                // clamp until horizontal interpolation. A pan reuses this pass.
-                ID3D11ShaderResourceView* empty=nullptr;context->PSSetShaderResources(4,1,&empty);
-                if(vertical_height!=area.height) {
-                    D3D11_TEXTURE2D_DESC desc{};desc.Width=760;desc.Height=area.height;desc.MipLevels=desc.ArraySize=1;
-                    desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;
-                    desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
-                    ComPtr<ID3D11Texture2D> replacement;ComPtr<ID3D11ShaderResourceView> view;
-                    ComPtr<ID3D11RenderTargetView> output;
-                    check(device->CreateTexture2D(&desc,nullptr,&replacement));
-                    check(device->CreateShaderResourceView(replacement.Get(),nullptr,&view));
-                    check(device->CreateRenderTargetView(replacement.Get(),nullptr,&output));
-                    vertical_texture=std::move(replacement);vertical_source=std::move(view);vertical_target=std::move(output);
-                }
-                const float constants[24]={760.f,float(area.height),0,0};
-                context->UpdateSubresource(display_constants.Get(),0,nullptr,constants,0,0);
-                auto cb=display_constants.Get();context->PSSetConstantBuffers(0,1,&cb);
-                auto input=disc_view.Get();context->PSSetShaderResources(3,1,&input);
-                auto output=vertical_target.Get();context->OMSetRenderTargets(1,&output,nullptr);
-                D3D11_VIEWPORT native_viewport{0,0,760.f,float(area.height),0,1};context->RSSetViewports(1,&native_viewport);
-                context->PSSetShader(vertical_ps.Get(),nullptr,0);
-                SR_DIAGNOSTIC(if(vertical_probe_begin)context->End(vertical_probe_begin);)
-                context->Draw(3,0);
-                SR_DIAGNOSTIC(if(vertical_probe_end)context->End(vertical_probe_end);)
-                context->OMSetRenderTargets(1,&rt,nullptr);context->RSSetViewports(1,&viewport);
-                vertical_height=area.height;vertical_picture=layers->disc_source;++vertical_passes;
-            }
             layers->overlay.texture_pixels(overlay_pixels);
             D3D11_MAPPED_SUBRESOURCE native{};
             check(context->Map(overlay_upload.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&native));
@@ -410,8 +289,7 @@ struct Renderer {
                 uploaded_bezel_revision=bezel_cache.revision();
             }
             float constants[24]={float(area.width),float(area.height),float(area.x),float(area.y),
-                                      layers->hide_bezel || !have_bezel?1.f:0.f,sample_disc?1.f:0.f,layers->disc_full_gpu?1.f:0.f,curved_bezel && rf?1.f:0.f,
-                                      float(layers->disc_displacement),layers->disc_expanded?2.f:1.f,0,0};
+                                      layers->hide_bezel || !have_bezel?1.f:0.f,0,0,curved_bezel && rf?1.f:0.f};
             if(rf) {
                 for(unsigned i=0;i<2;++i) {
                     const auto& f=layers->rf_pair->field[i];
@@ -425,10 +303,6 @@ struct Renderer {
             auto buffer=display_constants.Get();context->PSSetConstantBuffers(0,1,&buffer);
             ID3D11ShaderResourceView* sources[]={overlay_source.Get(),bezel_source.Get()};
             context->PSSetShaderResources(1,2,sources);
-            auto disc_resource=sample_disc?disc_view.Get():nullptr;
-            context->PSSetShaderResources(3,1,&disc_resource);
-            auto vertical_resource=layers->disc_source && video_filter==sr::VideoFilter::cubic && separable_disc?vertical_source.Get():nullptr;
-            context->PSSetShaderResources(4,1,&vertical_resource);
             auto linear=coverage_sampler.Get();context->PSSetSamplers(1,1,&linear);
             if(rf) {
                 const auto& a=layers->rf_rolling?layers->rf_rolling_sources[0]:layers->disc_source;
@@ -438,7 +312,7 @@ struct Renderer {
                 context->PSSetShaderResources(3,1,&first);
                 context->PSSetShaderResources(5,1,&second);
                 context->PSSetShader(rf_ps.Get(),nullptr,0);
-            } else context->PSSetShader(video_filter==sr::VideoFilter::bilinear || video_filter==sr::VideoFilter::none?bilinear_ps.Get():separable_disc?layered_ps.Get():direct_ps.Get(),nullptr,0);
+            } else context->PSSetShader(layered_ps.Get(),nullptr,0);
         }
         SR_DIAGNOSTIC(if(probe_begin)context->End(probe_begin);)
         context->Draw(3, 0);
@@ -458,13 +332,8 @@ struct Renderer {
         height = h;
     }
 };
-Renderer::Renderer(HWND window,sr::VideoFilter filter) : window(window),video_filter(sr::resolve_video_filter(filter)) {
+Renderer::Renderer(HWND window) : window(window) {
     auto p = this;
-    if(const char* value=std::getenv("STARRIDER_D3D_CUBIC")) {
-        const std::string mode=value;
-        if(mode=="direct")separable_disc=false;
-        else if(mode!="separable")throw std::runtime_error("STARRIDER_D3D_CUBIC must be direct or separable");
-    }
     check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                             nullptr, 0, D3D11_SDK_VERSION, &p->device, nullptr, &p->context));
     ComPtr<IDXGIDevice> dxgi_device;
@@ -518,11 +387,6 @@ Renderer::Renderer(HWND window,sr::VideoFilter filter) : window(window),video_fi
     check(device->CreatePixelShader(rf->GetBufferPointer(),rf->GetBufferSize(),nullptr,&rf_ps));
     auto layered=shader(shaders,"layered","ps_4_0");
     check(device->CreatePixelShader(layered->GetBufferPointer(),layered->GetBufferSize(),nullptr,&layered_ps));
-    auto direct=shader(shaders,"layered_direct","ps_4_0"),vertical=shader(shaders,"vertical_cubic","ps_4_0");
-    check(device->CreatePixelShader(direct->GetBufferPointer(),direct->GetBufferSize(),nullptr,&direct_ps));
-    check(device->CreatePixelShader(vertical->GetBufferPointer(),vertical->GetBufferSize(),nullptr,&vertical_ps));
-    auto bilinear=shader(shaders,"layered_bilinear","ps_4_0");
-    check(device->CreatePixelShader(bilinear->GetBufferPointer(),bilinear->GetBufferSize(),nullptr,&bilinear_ps));
     texture.Width=320;texture.Height=260;
     check(device->CreateTexture2D(&texture,nullptr,&overlay_upload));
     check(device->CreateShaderResourceView(overlay_upload.Get(),nullptr,&overlay_source));
@@ -674,7 +538,6 @@ void Renderer::verify_pixels() {
         context->Unmap(readback.Get(),0);
         if(!same)throw std::runtime_error("GPU output/readback differs at "+std::to_string(w)+"x"+std::to_string(h)+" max channel error "+std::to_string(maximum_error));
     }
-#include "diagnostics/gpu_sampler_check.inc"
 }
 #endif
 
@@ -780,11 +643,11 @@ struct Presenter::Impl {
                                         * double(qpc_frequency));
     }
 #endif
-    void run(HWND window,sr::VideoFilter filter) noexcept {
+    void run(HWND window) noexcept {
         try {
             // Every D3D/DXGI object, its latency handle, and their destruction
             // belong to this thread. Only immutable pixel snapshots cross it.
-            Renderer renderer(window,filter);
+            Renderer renderer(window);
             PresentationMailbox::Frame active;
             SR_DIAGNOSTIC({
                 std::lock_guard lock(mutex);
@@ -908,10 +771,10 @@ struct Presenter::Impl {
     }
 };
 
-Presenter::Presenter(HWND window,sr::VideoFilter filter) : p(std::make_unique<Impl>()) {
+Presenter::Presenter(HWND window) : p(std::make_unique<Impl>()) {
     if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId())
         throw std::runtime_error("Presenter must be constructed on its HWND owner thread");
-    p->worker = std::thread([state = p.get(), window,filter] { state->run(window,filter); });
+    p->worker = std::thread([state = p.get(), window] { state->run(window); });
     wait_with_sent_messages(p->ready);
     check_error();
 }

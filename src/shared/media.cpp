@@ -9,52 +9,34 @@
 #include <stdexcept>
 namespace {
 constexpr unsigned disc_pcm_channels = 2;
-// A legacy picture at 29.97 Hz holds at most 1602 48 kHz samples.
+// Keep enough room for an entire 29.97 Hz LaserDisc picture interval.
 constexpr unsigned max_picture_audio_samples = 1602;
 // The transport cache keeps earlier PCM for small backsteps. The codec has
 // its own preroll on seek, which is separate from this cache allowance.
 constexpr int pcm_cache_history_samples = 4096;
 }
 struct Media::Impl {
-    std::unique_ptr<const sr::media::RfBundle> rf;
-    std::unique_ptr<const sr::media::RfIndexed> indexed;
+    const sr::media::RfIndexed indexed;
     std::vector<std::int64_t> timestamps;
     sr_video::Prefetch video_worker;
     sr::media::AudioDecoder sound;
-    std::unique_ptr<sr::host::AudioOutput> output;
     unsigned channels;
     std::vector<short> pcm;
     std::int64_t pcm_base = 0;
     sr::DiscAudioCadence audio_cadence;
     sr::DiscSampleClock sample_clock;
     SR_DIAGNOSTIC(std::uint64_t clipped_samples=0, rendered_samples=0;)
-    Impl(const std::filesystem::path& file, std::unique_ptr<sr::host::AudioOutput> device,
-         unsigned layout, bool embedded_rf = false, bool indexed_rf = false)
-        : rf(embedded_rf ? std::make_unique<sr::media::RfBundle>(sr::media::read_rf_bundle(file)) : nullptr),
-          indexed(indexed_rf ? std::make_unique<sr::media::RfIndexed>(sr::media::read_rf_indexed(file)) : nullptr),
-          timestamps(indexed ? indexed->video_index : rf ? rf->video_index : sr_video::legacy_index(file)),
-          video_worker(file, timestamps, (rf || indexed) ? sr::media::RfBundle::width : 760,
-                       (rf || indexed) ? sr::media::RfBundle::height : 488),
-          sound(file), output(std::move(device)), channels(output ? output->channels() : layout) {
+    Impl(const std::filesystem::path& file, unsigned layout)
+        : indexed(sr::media::read_rf_indexed(file)), timestamps(indexed.video_index),
+          video_worker(file, timestamps, sr::media::RfBundle::width, sr::media::RfBundle::height),
+          sound(file), channels(layout) {
         if (channels != 2 && channels != 4) throw std::runtime_error("Unsupported media audio layout");
     }
 };
-Media::Media(const std::filesystem::path& file,bool output,unsigned channels)
-    : Media(file,output ? sr::host::make_audio_output() : nullptr, channels) {}
-Media::Media(const std::filesystem::path& file,std::unique_ptr<sr::host::AudioOutput> output,unsigned channels)
-    : p(std::make_unique<Impl>(file,std::move(output),channels)) {}
-Media::Media(const std::filesystem::path& file, EmbeddedRf)
-    : p(std::make_unique<Impl>(file, nullptr, 2, true)) {}
 Media::Media(const std::filesystem::path& file, IndexedRf, unsigned channels)
-    : p(std::make_unique<Impl>(file, nullptr, channels, false, true)) {}
-const sr::media::RfIndexed* Media::rf_indexed() const noexcept { return p->indexed.get(); }
-const sr::media::RfField& Media::rf_field(unsigned hunk) const {
-    const auto* i=rf_indexed();
-    if (!i || hunk<unsigned(2*i->first_picture)) throw std::out_of_range("RF source hunk before clip");
-    return i->fields.at(hunk-unsigned(2*i->first_picture));
-}
+    : p(std::make_unique<Impl>(file, channels)) {}
+const sr::media::RfIndexed& Media::rf_indexed() const noexcept { return p->indexed; }
 Media::~Media() = default;
-const sr::media::RfBundle* Media::rf_bundle() const noexcept { return p->rf.get(); }
 unsigned Media::audio_channels() const { return p->channels; }
 // The machine asks by source ordinal. The prefetch worker can cache an
 // exact request but it never gets to choose which picture the player sees.
@@ -63,25 +45,21 @@ std::shared_ptr<const std::vector<std::uint32_t>> Media::frame_shared(int ordina
     return p->video_worker.frame_shared(ordinal);
 }
 void Media::prefetch_frame(int ordinal) { p->video_worker.hint(ordinal); }
-void Media::silence() { if(p->output) p->output->silence(); }
-void Media::drain() { if(p->output) p->output->drain(); }
-void Media::submit(const std::vector<short>& pcm) {if(p->output)p->output->submit(pcm);}
 #if SR_DIAGNOSTICS
 Media::VideoStats Media::video_stats() const { return p->video_worker.stats(); }
 Media::OutputStats Media::output_stats() const {
-    auto result=p->output ? p->output->stats() : OutputStats{};
+    OutputStats result;
     result.clipped_samples=p->clipped_samples; result.rendered_samples=p->rendered_samples;
     return result;
 }
-std::wstring Media::output_device() const { return p->output ? p->output->device_name() : L"No output device"; }
 #endif
-std::vector<short> Media::audio(int ordinal, int step, bool submit,
+std::vector<short> Media::audio(int ordinal, int step,
                                 const std::vector<sr::EffectsSample> &effects,
                                 const sr::DiscAudioField &field) {
     // Deterministic varispeed policy: one tick's forward disc interval, muted
     // for holds/reverse. This is an explicit approximation pending PR8210 tests.
     struct { std::array<short,max_picture_audio_samples*disc_pcm_channels> samples{}; } b;
-    const unsigned nominal_count = p->audio_cadence.next(field.enabled);
+    const unsigned nominal_count = p->audio_cadence.next();
     const unsigned count = field.sample_count ? field.sample_count : nominal_count;
     if (count > max_picture_audio_samples) throw std::runtime_error("Invalid field audio sample count");
     SR_DIAGNOSTIC(p->rendered_samples += count;)
@@ -92,11 +70,7 @@ std::vector<short> Media::audio(int ordinal, int step, bool submit,
     const auto timestamp = valid ? p->timestamps[ordinal] : 0;
     auto transport = field;
     transport.transport_enabled &= valid;
-    sr::DiscAudioInterval interval;
-    if (field.enabled)
-        interval = p->sample_clock.begin_field(ordinal, step, timestamp, count, transport);
-    else
-        interval = {p->sample_clock.begin(ordinal, step, timestamp, count), step};
+    const auto interval=p->sample_clock.begin_field(ordinal, step, timestamp, count, transport);
     const double start = interval.start;
     const int rate = interval.rate;
     if (rate > 0 && valid) {
@@ -124,13 +98,13 @@ std::vector<short> Media::audio(int ordinal, int step, bool submit,
             const double at = start + double(rate) * n;
             // AAC decoders may return all 1024 samples of the last coded frame.
             // RF playback stops at the actual MP4 presentation end.
-            if (p->indexed && at >= double(p->indexed->audio_samples)) break;
+            if (at >= double(p->indexed.audio_samples)) break;
             const std::int64_t absolute = static_cast<std::int64_t>(at);
             double frac = at - absolute;
-            if (p->indexed && absolute + 1 >= p->indexed->audio_samples) frac = 0;
+            if (absolute + 1 >= p->indexed.audio_samples) frac = 0;
             const std::int64_t relative = absolute - p->pcm_base;
             const size_t base = size_t(std::max<std::int64_t>(0, relative));
-            const auto next = base + ((p->indexed && frac == 0.) ? 0 : 1);
+            const auto next = base + ((frac == 0.) ? 0 : 1);
             if (relative >= 0 && next * 2 + 1 < p->pcm.size())
                 for (int c = 0; c < 2; ++c)
                     b.samples[n * 2 + c] =
@@ -163,6 +137,5 @@ std::vector<short> Media::audio(int ordinal, int step, bool submit,
             for(unsigned c=0;c<2;++c)result[n*2+c]=quantize(q[c]);
         }
     }
-    if (submit && p->output) p->output->submit(result);
     return result;
 }

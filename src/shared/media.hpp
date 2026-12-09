@@ -11,7 +11,7 @@
 #include "disc_audio.hpp"
 #include "rf_bundle.hpp"
 #include "rf_indexed.hpp"
-class Media : public sr::host::VideoSource, public sr::host::FieldAudio {
+class Media : public sr::host::VideoSource {
     struct Impl;
     std::unique_ptr<Impl> p;
 
@@ -21,20 +21,10 @@ class Media : public sr::host::VideoSource, public sr::host::FieldAudio {
     using OutputStats = sr::host::AudioOutputStats;
 
 #endif
-    explicit Media(const std::filesystem::path &file, bool output = true, unsigned channels = 2);
-    // Inject an independently owned sound adapter, or null for decode-only.
-    Media(const std::filesystem::path &file, std::unique_ptr<sr::host::AudioOutput> output, unsigned channels = 2);
-    // Explicitly distinguish the RF media contract from the legacy sidecar
-    // route. A stripped RF file must never fall back to another source.
-    struct EmbeddedRf {};
-    // V3 carries timed header/body stores. No legacy sidecar is accepted.
     struct IndexedRf {};
     Media(const std::filesystem::path& file, IndexedRf, unsigned channels=2);
-    const sr::media::RfIndexed* rf_indexed() const noexcept;
-    const sr::media::RfField& rf_field(unsigned source_hunk) const;
-    Media(const std::filesystem::path& file, EmbeddedRf);
+    const sr::media::RfIndexed& rf_indexed() const noexcept;
     ~Media() override;
-    const sr::media::RfBundle* rf_bundle() const noexcept;
     unsigned audio_channels() const;
     // Valid until the next frame() call on this Media instance.
     const std::vector<std::uint32_t> &frame(int ordinal) override;
@@ -51,14 +41,10 @@ class Media : public sr::host::VideoSource, public sr::host::FieldAudio {
     VideoStats video_stats() const;
 
 #endif
-    std::vector<short> audio(int ordinal, int step, bool submit = true,
+    std::vector<short> audio(int ordinal, int step,
                              const std::vector<sr::EffectsSample> &effects = {},
-                             const sr::DiscAudioField &field = {}) override;
-    void submit(const std::vector<short>& pcm) override;
-    void silence() override;
-    void drain() override;
+                             const sr::DiscAudioField &field = {});
 #if SR_DIAGNOSTICS
     OutputStats output_stats() const;
-    std::wstring output_device() const;
 #endif
 };

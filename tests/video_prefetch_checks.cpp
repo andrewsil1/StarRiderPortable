@@ -3,9 +3,10 @@
 
 int main(int argc,char** argv){try {
     if(argc!=2)throw std::runtime_error("Assets required");
-    const auto file=std::filesystem::path(argv[1])/"video/StarRider_H264.mp4";
-    sr_video::Prefetch worker(file);
-    sr_video::Decoder reference(file);
+    const auto file=std::filesystem::path(argv[1])/"video/StarRider_Indexed.mp4";
+    const auto index=sr::media::read_rf_indexed(file).video_index;
+    sr_video::Prefetch worker(file,index,sr::media::RfBundle::width,sr::media::RfBundle::height);
+    sr_video::Decoder reference(file,index,sr::media::RfBundle::width,sr::media::RfBundle::height);
     for(int ordinal:{68,71,71,75,75,78,77,77,81,104,68}) {
         const auto expected=reference.frame(ordinal);
         if(worker.frame(ordinal)!=expected)throw std::runtime_error("Prefetch returned a different ordinal/image");

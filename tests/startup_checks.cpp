@@ -1,5 +1,6 @@
 #include "field_pipeline.hpp"
 #include "sound_board.hpp"
+#include "rf_presentation.hpp"
 #include "startup.hpp"
 #include "timing.hpp"
 #include <iostream>
@@ -21,7 +22,8 @@ int main(int argc,char** argv) {try {
     require(fast.sample_video(epoch+std::chrono::seconds(2)) && !fast.sample_video(epoch+std::chrono::seconds(2)),"Delayed previews must not accumulate a catch-up burst");
     if(argc==1)return 0;
     sr::load(argv[1]);sr::use_disc_sync_timing();
-    sr::load_disc_data(std::filesystem::path(argv[1])/"video/StarRider_H264.mp4");
+    Media media(std::filesystem::path(argv[1])/"video/StarRider_Indexed.mp4",Media::IndexedRf{});
+    sr::load_indexed_rf(media);
     sr::SoundBoard sound(argv[1]);sr::connect_sound(&sound);
     struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;
     sr::Startup startup(false);

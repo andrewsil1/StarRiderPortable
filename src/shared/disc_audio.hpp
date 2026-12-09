@@ -14,10 +14,8 @@ inline constexpr int disc_audio_sample_rate_hz = 48000;
 // 100 ps units used for individual Manchester receiver stores.
 inline constexpr int media_timestamp_ticks_per_second = 10'000'000;
 
-// The compatibility path interprets one call as one source-frame period. Field
-// playback passes the gate and seek state independently of command arrival.
+// Field playback passes the gate and seek state independently of command arrival.
 struct DiscAudioField {
-    bool enabled = false;
     bool transport_enabled = true;
     bool seek = false;
     // Pin-clock fields can end before the final 2 MHz integration cycle.
@@ -28,8 +26,8 @@ struct DiscAudioField {
 
 struct DiscAudioCadence {
     unsigned remainder = 0;
-    unsigned next(bool fields) {
-        const unsigned divisor = fields ? ntsc_field_rate_numerator : ntsc_picture_rate_numerator;
+    unsigned next() {
+        constexpr unsigned divisor = ntsc_field_rate_numerator;
         remainder += disc_audio_sample_rate_hz * ntsc_rate_denominator;
         const unsigned count = remainder / divisor;
         remainder %= divisor;

@@ -1,5 +1,6 @@
 #include "core.hpp"
 #include "sound_board.hpp"
+#include "rf_presentation.hpp"
 #include "initialized_nvram.hpp"
 #include <fstream>
 #include <iostream>
@@ -45,7 +46,8 @@ int main(int argc, char** argv) {
         const auto end_file=settings.directory/"end.bin";
         sr::load(argv[1], settings.file);
         sr::use_disc_sync_timing();
-        sr::load_disc_data(std::filesystem::path(argv[1])/"video/StarRider_H264.mp4");
+        Media media(std::filesystem::path(argv[1])/"video/StarRider_Indexed.mp4",Media::IndexedRf{});
+        sr::load_indexed_rf(media);
         sr::SoundBoard sound(argv[1]);
         sr::connect_sound(&sound);
         struct Detach {
@@ -79,7 +81,7 @@ int main(int argc, char** argv) {
         auto restore=[&] {
             sr::load(argv[1], seed_file);
             sr::use_disc_sync_timing();
-            sr::load_disc_data(std::filesystem::path(argv[1])/"video/StarRider_H264.mp4");
+            sr::load_indexed_rf(media);
             sr::connect_sound(&sound);
             sr::restore_startup_checkpoint(seed);
             check(sr::startup_checkpoint()==seed, "Board restore differs");

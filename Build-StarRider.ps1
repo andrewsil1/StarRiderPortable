@@ -3,7 +3,6 @@ param(
     [string]$Configuration = 'Release',
     [switch]$SkipTests,
     [switch]$EnableIPO = $true,
-    [switch]$GpuSplit,
     [string]$FFmpegRoot = $env:FFMPEG_ROOT,
     [string]$AssetDirectory = '',
     [ValidateRange(1, 2147483647)]
@@ -15,7 +14,7 @@ if (!$PSBoundParameters.ContainsKey('Jobs') -and $env:CMAKE_BUILD_PARALLEL_LEVEL
 }
 $projectRoot = $PSScriptRoot
 $sourceRoot = $projectRoot
-$buildRoot = Join-Path $projectRoot $(if ($GpuSplit) { 'build-gpu-experiment' } else { 'build' })
+$buildRoot = Join-Path $projectRoot 'build'
 $cmakeCommand = Get-Command cmake -ErrorAction SilentlyContinue
 if ($cmakeCommand) { $cmake = $cmakeCommand.Source }
 else {
@@ -42,9 +41,9 @@ if ($AssetDirectory) {
     }
 }
 if ($FFmpegRoot) {
-    & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DFFMPEG_ROOT=$FFmpegRoot" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)" "-DSTARRIDER_GPU_SPLIT=$($GpuSplit.IsPresent)"
+    & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DFFMPEG_ROOT=$FFmpegRoot" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)"
 } else {
-    & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)" "-DSTARRIDER_GPU_SPLIT=$($GpuSplit.IsPresent)"
+    & $cmake -S $sourceRoot -B $buildRoot "-DSTARRIDER_ASSETS=$AssetDirectory" "-DSTARRIDER_ENABLE_IPO=$($EnableIPO.IsPresent)"
 }
 if ($LASTEXITCODE) { throw 'CMake configuration failed' }
 & $cmake --build $buildRoot --parallel $Jobs --config $Configuration

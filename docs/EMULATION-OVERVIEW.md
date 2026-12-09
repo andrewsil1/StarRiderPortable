@@ -15,7 +15,7 @@ Original manuals and schematics are external reference material.
 - **ROM-driven sound effects:** an independent D-9941 sound-board model executes the original sound ROM with a 6809 CPU, PIAs, 6840 timers, two 2812 FIFOs and dual DACs. Effects mix with stereo disc audio at 48 kHz and run independently of disc transport.
 - **Four-channel Windows sound:** shared-mode WASAPI receives 48 kHz, 16-bit front-left/front-right/back-left/back-right PCM. Front/rear effects remain separate; disc stereo feeds both pairs. Windows maps the quad stream to the default playback device's configured speaker layout and sample rate, including downmixing for stereo/headphones. Configure the actual speaker layout in Windows Sound settings; no game switch is needed. Linux output and decode-only diagnostics retain stereo mixing. Physical surround-speaker placement and analog cabinet levels still require listening verification.
 - **Indexed H.264/AAC playback:** Shared FFmpeg libraries decode H.264 video and AAC audio on Windows and Linux. Seeks decode to the exact requested frame; the game controls disc position and speed.
-- **Disc-authored occlusion:** enabled in production playback. The indexed MP4 carries pre-decoded Manchester data for timed receiver SRAM writes. Only the legacy player reads that data from a sidecar. The original ROM validates the packets and draws the scenery masks. Publication timing follows the schematic and capture-derived estimates; original-board timing equivalence remains unproven.
+- **Disc-authored occlusion:** enabled in production playback. The indexed MP4 carries pre-decoded Manchester data for timed receiver SRAM writes. The original ROM validates the packets and draws the scenery masks. Publication timing follows the schematic and capture-derived estimates; original-board timing equivalence remains unproven.
 - **Continuous disc-audio mixing:** a source-sample cursor follows transport commands across fields and seeks. Forward speeds use varispeed interpolation; hold and reverse mute disc audio.
 - **Separate NVRAM:** settings and scores save to `NVRAM-modern.bin`, leaving the original NVRAM file intact.
 
@@ -48,7 +48,7 @@ This remains a development emulator. Disc-sync electrical parameters, laserdisc/
 
 ## Development builds
 
-Development diagnostics are compiled only in Debug. Use `./Build-StarRider.ps1 -Configuration Debug` for the full diagnostic suite and `./Start-StarRider.ps1 -Configuration Debug` to run that application. Release (also RelWithDebInfo and MinSizeRel) omits replay/check command modes, trace observers, profiling clocks, presentation records, and audio/video measurement counters. Release retains gameplay timing, buffering, clipping, error handling, NVRAM saving, and the F1 bezel toggle. The `-NoInhibition` launcher control selects the Debug executable.
+Use `./Build-StarRider.ps1 -Configuration Debug` for development checks and board trace observers. Indexed replay, recording and field metrics also work in Release builds.
 
 See [startup and NVRAM](STARTUP-CACHE.md) for checkpoint behavior,
 [directory layout](DIRECTORY-LAYOUT.md) for source and publishing scope.

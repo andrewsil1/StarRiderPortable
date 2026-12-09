@@ -111,7 +111,7 @@ public:
 };
 
 inline void load_indexed_rf(const Media& media) {
-    const auto& index=*media.rf_indexed();
+    const auto& index=media.rf_indexed();
     if(index.first_picture!=0 || index.fields.size()!=media::canonical_rf_field_count)
         throw std::runtime_error("RF playback expects the full indexed disc");
     sr::media::RfBundle bundle;
@@ -247,7 +247,6 @@ public:
                     <<' '<<steady_fields<<' '<<gain<<std::endl;
             }
         }
-        layers.disc_full_gpu=true;
         // The current pair always has priority over a transport hint.
         if(request.step && request.frame!=picture_rf)media.prefetch_frame(request.frame);
     }

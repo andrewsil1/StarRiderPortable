@@ -25,11 +25,6 @@ void connect_sound(SoundBoard *board);
 std::vector<sr::EffectsSample> take_sound_audio();
 
 #if SR_DIAGNOSTICS
-// Opt-in capture experiment. Empty path selects coherent picture numbers with
-// a zero payload, isolating removal of the legacy read-side effects. Call after
-// load. The file contains 42 bytes per zero-based video ordinal; the ROM retains
-// responsibility for header/checksum rejection and gameplay interpretation.
-void diagnostic_disc_data(const std::filesystem::path &packets = {});
 struct TimingState {
     std::uint64_t instructions, cycles, refreshes;
     // In cycle mode cycles includes E-clock opportunities stolen by DMA.
@@ -136,19 +131,12 @@ void trace_blits(const std::filesystem::path &output);
 
 #endif
 void load(const std::filesystem::path &assets,const std::filesystem::path &nvram_file = {});
-// Legacy player only: load the hash-bound .biphase sidecar after selecting disc timing.
 // The raster publishes decoded bytes; the original ROM processes the packets.
-void load_disc_data(const std::filesystem::path &video,const std::filesystem::path &sidecar = {});
-class VerifiedDiscData;
-// Attach owned, already validated bytes to a freshly reset ordinary-timing board.
-void load_disc_data(const VerifiedDiscData& data);
-namespace media { struct RfBundle; }
-// Experimental RF path. Each field comes from the board's own transport state.
+namespace media {struct RfBundle;}
 void load_rf_disc_data(const media::RfBundle& bundle);
 using RfTrace = std::function<void(char, std::uint64_t, int, unsigned, unsigned)>;
 void observe_rf_disc(RfTrace observer);
 #if SR_DIAGNOSTICS
-void diagnostic_disc_publication(int master_ticks,int ordinal_offset=0,bool swap_parities=false);
 #endif
 VideoRequest tick(const Input &input);
 // Latched ROM startup milestone; read only on the board owner, like capture_overlay.

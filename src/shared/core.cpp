@@ -5,7 +5,6 @@
 #include "peripheral_timing.hpp"
 #include "mame6809.hpp"
 #include "disc_sync.hpp"
-#include "disc_data.hpp"
 #include "disc_audio.hpp"
 #include "rf_manchester_ram.hpp"
 #include <cstdlib>
@@ -61,8 +60,6 @@ int irq_remaining = 17833, pause_remaining = 134;
 bool auto_key = false;
 
 #if SR_DIAGNOSTICS
-bool captured_disc_data = false;
-std::vector<unsigned char> disc_packets;
 std::function<void(int, int)> disc_observer;
 std::function<void(const char *, int, int, int, int)> timing_observer;
 bool observe_all_ram = false;
@@ -81,7 +78,6 @@ bool field_timing = false;
 bool field_cycle_budget = false;
 bool field_irq_raised = false;
 RasterClock raster;
-DiscData disc_data;
 MasterScheduler master_scheduler;
 std::optional<media::RfBundle> rf_disc;
 media::RfManchesterRam rf_ram;
@@ -132,7 +128,6 @@ void rf_new_field() {
     rf_have_field=true;
 }
 std::filesystem::path loaded_assets;
-std::array<unsigned char,96> loaded_disc_identity{};
 bool mame_cycle_pending=false, pending_irq=false, pending_firq=false;
 std::uint64_t pending_sound_ticks=0, sound_tick_remainder=0;
 void advance_mame_time(unsigned ticks, bool e_edge);
@@ -462,18 +457,13 @@ int peekb(int address) {
             rf_advance();
             result=rf_ram.read(rf_time(), a&127, 0xff);
             if (rf_observer) rf_observer('R', rf_time(), a&127, unsigned(result), unsigned(vertical));
-        } else if(disc_data.loaded())result=disc_data.read(a&127);
-        else {
+        } else {
             // A no-payload diagnostic exposes a coherent BCD picture number.
             const unsigned picture=unsigned(std::clamp(cuadro,0,79999));
             auto bcd=[](unsigned n){return ((n/10)<<4)|(n%10);};
             if(a==0xcb00)result=0xf8|(picture/10000);
             else if(a==0xcb01)result=bcd((picture/100)%100);
             else if(a==0xcb02)result=bcd(picture%100);
-            SR_DIAGNOSTIC(else if(captured_disc_data && cuadro>=0) {
-                const auto index=std::size_t(cuadro)*42+(a-0xcb03)%42;
-                if(index<disc_packets.size())result=disc_packets[index];
-            })
         }
     } else result=ram[a];
     SR_DIAGNOSTIC(if(timing_observer && (a==0xcb90 || a==0xcba0 || a==0xcb81 || a==0xcb83 ||
@@ -565,7 +555,6 @@ std::vector<sr::EffectsSample> take_sound_audio() {
     return result;
 }
 void load(const std::filesystem::path &assets,const std::filesystem::path &nvram_file) {
-    SR_DIAGNOSTIC(captured_disc_data = false; disc_packets.clear();)
     connect_sound(nullptr);
     main_mame.reset();
     SR_DIAGNOSTIC(board_observer = {}; board_sequence=0; board_signals_valid=false; trace_rti=false;)
@@ -576,11 +565,10 @@ void load(const std::filesystem::path &assets,const std::filesystem::path &nvram
     field_irq_raised = false;
     raster.reset();
     overlay_scanout.reset();
-    disc_data.clear();
     rf_disc.reset(); rf_ram={}; rf_have_field=false; rf_observer={}; rf_relocation={}; rf_ack_field=0;
     rf_scans={};rf_display_pan_at_v0=0;
     master_scheduler.reset(); mame_cycle_pending=false;
-    loaded_assets=assets;loaded_disc_identity={};
+    loaded_assets=assets;
     vgg_pia.reset();
     SR_DIAGNOSTIC(diagnostic_padding_percent=diagnostic_drawing_percent=100; diagnostic_release_tail=0;)
     SR_DIAGNOSTIC(diagnostic_boundary_grant=diagnostic_row_ready=false;) dma_async=false; dma_granted=true;
@@ -721,7 +709,7 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
         }
         rf_previous_vertical=vertical;
         rf_previous_control=control;
-    } else disc_data.advance(ticks,vertical,unsigned(hardware_field),cuadro);
+    }
     mame_field_reset|=events.field_reset;
     SR_DIAGNOSTIC(if(board_observer && events.field_reset) board_event("field_edge");)
     if(events.end_screen_changed) {
@@ -782,7 +770,7 @@ VideoRequest tick(const Input &controls) {
                 // remain reserved until the charged CPU dispatch completes.
                 // A sound edge is independently observable even while E is held.
                 const auto limit=master_scheduler.cached() SR_DIAGNOSTIC(&& !board_observer && !execution_observer)
-                    ? std::min({unsigned(MasterScheduler::ticks_per_sound_cycle-master_scheduler.ticks()%MasterScheduler::ticks_per_sound_cycle),raster.service_ticks(),rf_disc?rf_service():disc_data.service_ticks()}) : 1u;
+                    ? std::min({unsigned(MasterScheduler::ticks_per_sound_cycle-master_scheduler.ticks()%MasterScheduler::ticks_per_sound_cycle),raster.service_ticks(),rf_disc?rf_service():~0u}) : 1u;
                 const auto step=master_scheduler.next(limit);
                 cpu_edge=step.cpu_edge;
                 if(cpu_edge) ++field_cycles;
@@ -1082,9 +1070,6 @@ void observe_execution(std::function<void(int, unsigned, bool)> observer) {
 void observe_timing(std::function<void(const char *, int, int, int, int)> observer, bool all_ram) {
     timing_observer = std::move(observer);
     observe_all_ram = all_ram;
-    disc_data.observe_publication(timing_observer?std::function<void(unsigned,unsigned)>([](unsigned a,unsigned v) {
-        timing_observer("disc_publication",pc,0xcb00+int(a),int(v),vertical);
-    }):std::function<void(unsigned,unsigned)>{});
 }
 #endif
 
@@ -1135,7 +1120,7 @@ void checkpoint(StateArchive& a) {
         a(rf_have_field,rf_relocation.target,rf_relocation.completed_field,rf_ack_field,
           rf_previous_vertical,rf_previous_control,rf_display_pan_at_v0);
         for(auto& scan:rf_scans)a(scan.epoch,scan.picture,scan.pan,scan.expand,scan.valid);
-    } else disc_data.checkpoint(a);
+    }
     master_scheduler.checkpoint(a);
     vgg_pia.checkpoint(a);main_mame->checkpoint(a);sound->checkpoint(a);
     SR_DIAGNOSTIC(a(field_instructions,dma_cycles,dma_count);)
@@ -1162,8 +1147,6 @@ std::array<std::uint8_t,32> startup_identity() {
             a(field.length,field.write_ticks);
             if(field.length)a.bytes(field.bytes.data(),field.length);
         }
-    } else {
-        a(loaded_disc_identity);disc_data.identity(a);
     }
     master_scheduler.identity(a);
     return sha256_bytes(a.take());
@@ -1215,14 +1198,8 @@ unsigned diagnostic_rom_bank() {return unsigned(bancoroms);}
 int frame_number() {
     return cuadro;
 }
-void load_disc_data(const std::filesystem::path &video,const std::filesystem::path &sidecar) {
-    if(!main_mame || !field_cycle_budget || field_cycles || rf_disc)
-        throw std::logic_error("Disc data requires ordinary timing before CPU execution");
-    const auto file=sidecar.empty()?std::filesystem::path(video).concat(".biphase"):sidecar;
-    load_disc_data(VerifiedDiscData(file,video));
-}
 void load_rf_disc_data(const media::RfBundle& bundle) {
-    if(!main_mame || !field_cycle_budget || field_cycles || disc_data.loaded())
+    if(!main_mame || !field_cycle_budget || field_cycles || rf_disc)
         throw std::logic_error("RF data requires a freshly reset disc-timed board");
     if(bundle.video_index.empty() || bundle.fields.size()!=bundle.video_index.size()*2)
         throw std::invalid_argument("RF fields do not pair with indexed pictures");
@@ -1231,33 +1208,20 @@ void load_rf_disc_data(const media::RfBundle& bundle) {
             throw std::invalid_argument("Invalid RF field publication schedule");
     rf_disc=bundle; rf_ram={}; rf_have_field=false;
     trace_rf_pan = std::getenv("SR_EXPERIMENT_RF_PAN_TRACE") != nullptr;
-    collect_rf_display = std::getenv("SR_EXPERIMENT_RF_GPU") != nullptr;
+    collect_rf_display = true;
     rf_display_pan_at_v0=0;
     rf_scans={};
-    rf_publish_at_v10=std::getenv("SR_EXPERIMENT_RF_V10")!=nullptr;
-    rf_defer_search_ack=std::getenv("SR_EXPERIMENT_RF_SEARCH_ACK")!=nullptr;
-    rf_pair_steps=std::getenv("SR_EXPERIMENT_RF_PAIR_STEPS")!=nullptr;
-    rf_skip_redundant_receiver=std::getenv("SR_EXPERIMENT_RF_FAST_RECEIVER")!=nullptr;
+    const auto enabled=[](const char* option) {
+        const auto* value=std::getenv(option);
+        return !value || std::string_view(value)!="0";
+    };
+    rf_publish_at_v10=enabled("SR_EXPERIMENT_RF_V10");
+    rf_defer_search_ack=enabled("SR_EXPERIMENT_RF_SEARCH_ACK");
+    rf_pair_steps=enabled("SR_EXPERIMENT_RF_PAIR_STEPS");
+    rf_skip_redundant_receiver=enabled("SR_EXPERIMENT_RF_FAST_RECEIVER");
     rf_previous_vertical=rf_previous_control=-1;
 }
 void observe_rf_disc(RfTrace observer) { rf_observer=std::move(observer); }
-void load_disc_data(const VerifiedDiscData& data) {
-    if(!main_mame || !field_cycle_budget || field_cycles || rf_disc)
-        throw std::logic_error("Disc data requires ordinary timing before CPU execution");
-    disc_data.load(data.packets());
-    loaded_disc_identity=data.identity();
-}
-#if SR_DIAGNOSTICS
-void diagnostic_disc_publication(int ticks,int offset,bool swap) {disc_data.phase(ticks);disc_data.mapping(offset,swap);}
-void diagnostic_disc_data(const std::filesystem::path &packets) {
-    auto data = packets.empty() ? std::vector<unsigned char>{} : bytes(packets);
-    if (!packets.empty() && (data.empty() || data.size() % 42))
-        throw std::runtime_error("Disc data must contain whole 42-byte packets");
-    disc_packets = std::move(data);
-    disc_data.clear();
-    captured_disc_data = true;
-}
-#endif
 int read_memory(int a) {
     return peekb(a);
 }

@@ -19,10 +19,7 @@ over `frontal.bmp`; the presentation worker caches its scaled pixels and GPU
 texture until the fitted viewport size or artwork changes. See
 [display composition](DISPLAY-COMPOSITION.md).
 
-Disc video uses `--video-filter auto|cubic|bilinear|none`, also available as the
-`video-filter` config key. Windows auto uses cached full cubic; none restores
-the original CPU expansion and nearest selection and is never the default.
-See [production sampling and standalone media status](PRODUCTION-VIDEO.md).
+The Direct3D renderer samples the indexed picture at its selected source parity.
 
 
 ```powershell
@@ -109,8 +106,7 @@ For a source-only build and checks without game data:
 Use `-Configuration Debug` for development. The script also builds the explicit
 `starrider_diagnostics` target and runs the Debug test selection. Supply assets
 to include ROM/media integration checks. Gameplay requires separately supplied
-ROMs and the [indexed MP4](../README.md#indexed-laserdisc-media). Only the
-legacy player needs separate media sidecars.
+ROMs and the [indexed MP4](../README.md#indexed-laserdisc-media).
 
 An existing `build/` cache retains its generator, architecture and selected
 Visual Studio installation. When changing these, rename the old build directory
@@ -217,12 +213,9 @@ audio disable, NVRAM path/saving and bezel state are configurable.
 
 ## Development commands
 
-Every existing Windows Debug command is documented as a commented config key in
-the template, including replay modes and playback supplements. Select one mode
-per layer. A CLI mode replaces the configured mode; a different mode clears its
-old playback supplements. CLI supplements override the corresponding config
-value. Release continues to reject diagnostic settings and excludes the modes'
-implementations.
+In a Debug build, run `starrider --no-config --presentation-check` to verify
+Direct3D pixel readback with synthetic images. Indexed replay, recording and
+field metrics also work in Release builds.
 
 The Windows control checks use the actual binding evaluator with explicit
 sampled snapshots to verify arbitrary keys/buttons/hats, modifier suppression,

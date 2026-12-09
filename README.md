@@ -21,34 +21,16 @@ cloned repository root.
 
 ### Indexed LaserDisc media
 
-The emulator can read a 720×524 H.264/AAC MP4 with a Star Rider field-data
-track. That track supplies the pre-decoded Manchester game data and its
-timing, so no separate sidecar is needed in this mode. A generic MP4 without
-that track will not work. Supply the MP4 and game ROMs separately; neither
-is included in this repository.
+Supply a 720×524 H.264/AAC MP4 with the embedded Star Rider field-data track.
+Place it at `video/StarRider_Indexed.mp4` under your asset directory. Use
+`--rf-media /path/to/disc.mp4` to select another indexed file. The track
+provides the Manchester records and their publication timing. Supply the
+MP4 and game ROMs separately; neither is included here.
 
-For the indexed path, start the native executable with
-`--assets /path/to/assets --rf-media /path/to/disc.mp4`.
-Normal play saves NVRAM; replay, recording and metrics require `--no-save`.
-On Linux, use `--renderer opengles2` or `--renderer opengl`.
-To select the tested transport and rendering paths, set
-`SR_EXPERIMENT_RF_V10`, `SR_EXPERIMENT_RF_SEARCH_ACK`,
-`SR_EXPERIMENT_RF_PAIR_STEPS`, `SR_EXPERIMENT_RF_FAST_RECEIVER`,
-`SR_EXPERIMENT_FAST_PTM` and `SR_EXPERIMENT_RF_GPU` to `1`
-before launch. Leave vertical sync enabled for normal play.
-
-### Legacy sidecar media
-
-Supply the original game ROMs and a complete verified standalone video bundle
-separately. Keep game data outside the clone using the [asset checklist](GETTING-STARTED.md#asset-checklist).
-The project supplies an original procedural bezel in `artwork/frontal-hd.bmp`.
-Copy it to your asset directory's `frontal/` folder. Windows builds and Linux
-installation supply it when no HD bezel is already present. See its
-[provenance](artwork/PROVENANCE.md).
-
-Use a matched MP4 and all four sidecars. The retired capture conversion is not
-an installation step. For newer material, use the indexed MP4 path above; see [media status](docs/PRODUCTION-VIDEO.md#media-preparation)
-before attempting a new conversion. The MAME CHD is not a standalone bundle.
+Normal play saves NVRAM. Replay, recording and metrics require `--no-save`.
+SDL playback uses OpenGL or OpenGL ES. Leave vertical sync enabled for play.
+See the [asset checklist](GETTING-STARTED.md#asset-checklist) and
+[media requirements](docs/PRODUCTION-VIDEO.md).
 
 ## 3. Build and launch
 

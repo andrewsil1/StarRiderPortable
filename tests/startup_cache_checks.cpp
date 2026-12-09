@@ -1,7 +1,7 @@
 #include "startup_cache.hpp"
 #include "sha256.hpp"
 #include "sound_board.hpp"
-#include "disc_data.hpp"
+#include "rf_presentation.hpp"
 #include "startup_cache_comparison.hpp"
 #include "initialized_nvram.hpp"
 #include <chrono>
@@ -13,8 +13,7 @@ void require(bool v,const char* s) {if(!v)throw std::runtime_error(s);}
 int main(int argc,char** argv) {try {
     require(argc==2 || (argc==3 && std::string(argv[2])=="--smoke"),"Assets required");
     const bool smoke=argc==3;const std::filesystem::path assets=argv[1];
-    const auto video=assets/"video/StarRider_H264.mp4";
-    const sr::VerifiedDiscData disc(std::filesystem::path(video).concat(".biphase"),video);
+    Media media(assets/"video/StarRider_Indexed.mp4",Media::IndexedRf{});
     const auto directory=std::filesystem::current_path()/
         ("sr-startup-cache-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directory(directory);
@@ -25,7 +24,7 @@ int main(int argc,char** argv) {try {
     std::unique_ptr<sr::SoundBoard> sound;
     struct Disconnect {~Disconnect(){sr::connect_sound(nullptr);}} disconnect;
     const auto initialize=[&](const std::filesystem::path& nv = std::filesystem::path{}) {
-        sr::load(assets,nv.empty()?factory:nv);sr::use_disc_sync_timing();sr::load_disc_data(disc);
+        sr::load(assets,nv.empty()?factory:nv);sr::use_disc_sync_timing();sr::load_indexed_rf(media);
         sound=std::make_unique<sr::SoundBoard>(assets);sr::connect_sound(sound.get());
     };
     const auto persistent=[] {

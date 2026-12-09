@@ -19,7 +19,7 @@ inline constexpr unsigned rf_store_tick_limit = 166'833'334;
 struct ManchesterField {
     std::array<std::uint8_t, receiver_sram_bytes> bytes{};
     std::uint8_t length = 0;
-    std::vector<std::uint32_t> write_ticks; // Relative to field publication; empty for legacy v1.
+    std::vector<std::uint32_t> write_ticks;
 };
 
 struct RfBundle {
@@ -30,10 +30,8 @@ struct RfBundle {
     // A slice may start at any source ordinal. Only a full bundle should be
     // passed to the game; the probe intentionally works with excerpts.
     int first_picture = 0;
-    std::int64_t startup_bytes_read = 0; // Qualification counter, not recorded media state.
     std::vector<std::int64_t> video_index; // 100 ns units, same as VideoDecoder.
     std::vector<ManchesterField> fields;   // Two fields per indexed picture.
 };
 
-RfBundle read_rf_bundle(const std::filesystem::path& file);
 }

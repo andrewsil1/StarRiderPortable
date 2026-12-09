@@ -26,7 +26,7 @@ class Installation(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
         self.assets = self.base / "assets"
-        for name in ("roms/u114.82s123", "video/StarRider_H264.mp4", "frontal/bezel.bmp", "NVRAM-modern.bin"):
+        for name in ("roms/u114.82s123", "video/StarRider_Indexed.mp4", "frontal/bezel.bmp", "NVRAM-modern.bin"):
             path = self.assets / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fixture " + name.encode())
@@ -68,8 +68,8 @@ class Installation(unittest.TestCase):
         metadata.find("game/name").text = "My Star Rider"
         ET.SubElement(metadata.find("game"), "playcount").text = "42"
         metadata.write(roms / "gamelist.xml")
-        old_video = (game / "assets/video/StarRider_H264.mp4").read_bytes()
-        (self.assets / "video/StarRider_H264.mp4").write_bytes(b"updated media")
+        old_video = (game / "assets/video/StarRider_Indexed.mp4").read_bytes()
+        (self.assets / "video/StarRider_Indexed.mp4").write_bytes(b"updated media")
         self.run_install()
         self.assertEqual(ET.parse(roms / "gamelist.xml").findtext("game/name"), "My Star Rider")
         self.assertEqual(ET.parse(roms / "gamelist.xml").findtext("game/playcount"), "42")
@@ -78,10 +78,10 @@ class Installation(unittest.TestCase):
         self.assertEqual(systems.findtext("system/path"), "/keep")
         star_system = next(s for s in systems.findall("system") if s.findtext("name") == "starrider")
         self.assertEqual(star_system.findtext("emulators/emulator/cores/core"), "starrider")
-        backups = list((self.root / "userdata/saves/starrider/install-backups").rglob("StarRider_H264.mp4"))
+        backups = list((self.root / "userdata/saves/starrider/install-backups").rglob("StarRider_Indexed.mp4"))
         self.assertTrue(any(p.read_bytes() == old_video for p in backups))
         self.assertEqual(state.read_text(), "existing score state")
-        installed_media = game / "assets/video/StarRider_H264.mp4"
+        installed_media = game / "assets/video/StarRider_Indexed.mp4"
         installed_media.chmod(0o777)
         result = self.run_install("--assets", str(game / "assets"))
         self.assertNotIn("Install /userdata/roms/ports/starrider/assets/", result.stdout)

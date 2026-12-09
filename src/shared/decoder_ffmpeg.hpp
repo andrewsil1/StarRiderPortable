@@ -11,7 +11,7 @@ class VideoDecoder {
     struct Impl;
     std::unique_ptr<Impl> p;
   public:
-    explicit VideoDecoder(const std::filesystem::path& file, int width = 760, int height = 488);
+    explicit VideoDecoder(const std::filesystem::path& file, int width, int height);
     ~VideoDecoder();
     const std::vector<std::uint32_t>& decode(std::int64_t target);
     // Last consumed stream timestamp, unchanged by a cached predecessor lookup.

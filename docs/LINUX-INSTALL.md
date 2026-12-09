@@ -139,11 +139,7 @@ Reference conventions: [Batocera custom systems](https://wiki.batocera.org/emula
 [RetroPie custom systems](https://github.com/RetroPie/RetroPie-Docs/blob/master/docs/Add-a-New-System-in-EmulationStation.md),
 and [RetroPie ES config/theme lookup](https://github.com/RetroPie/EmulationStation/blob/master/es-app/src/SystemData.cpp).
 
-## Prepared media and filter defaults
+## Prepared media
 
-Supply the indexed MP4 with embedded field metadata, or a legacy MP4 plus four matching sidecars. See
-[standalone media status](PRODUCTION-VIDEO.md#media-preparation) before preparing
-new media. Offline NumPy/OpenCV dependencies are not runtime prerequisites.
-Normal auto sampling selects bilinear on ARM Linux and
-cached cubic on x86 Linux. `video-filter = cubic|bilinear|none` overrides it;
-none restores legacy CPU/nearest sampling and is never automatic.
+Place the indexed MP4 at `video/StarRider_Indexed.mp4` in the asset directory.
+See [media requirements](PRODUCTION-VIDEO.md).

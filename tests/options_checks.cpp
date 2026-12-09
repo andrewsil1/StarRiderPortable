@@ -43,31 +43,6 @@ int main(int argc,char** argv) {
         require(!defaults.prepare_ahead && defaults.worker_affinity,"Linux pipeline defaults");
         require(!defaults.real_time_startup,"Fast startup is the default");
         require(defaults.startup_cache,"Startup cache is the default");
-        require(defaults.video_filter==sr::VideoFilter::automatic,"Automatic video filter is the default");
-        require(sr::default_video_filter(true,false)==sr::VideoFilter::cubic &&
-                sr::default_video_filter(true,true)==sr::VideoFilter::cubic &&
-                sr::default_video_filter(false,false)==sr::VideoFilter::cubic &&
-                sr::default_video_filter(false,true)==sr::VideoFilter::bilinear,"Platform auto filter policy");
-        require(sr::resolve_video_filter(sr::VideoFilter::cubic)==sr::VideoFilter::cubic &&
-                sr::resolve_video_filter(sr::VideoFilter::bilinear)==sr::VideoFilter::bilinear,"Explicit filters bypass auto policy");
-        {
-            TemporaryConfig display_filter;
-            display_filter.write("video-filter = bilinear\n");
-            for(bool windows:{false,true}) {
-                const auto parse=[&](std::vector<std::string> args) {
-                    return windows?sr::windows_host::parse_options(args).runtime:parse_options(args);
-                };
-                require(parse({"--config",display_filter.path.string(),"--test-inputs"}).video_filter==sr::VideoFilter::bilinear,"Configured bilinear on both hosts");
-                require(parse({"--config",display_filter.path.string(),"--test-inputs","--video-filter","cubic"}).video_filter==sr::VideoFilter::cubic,"CLI cubic overrides configured bilinear");
-                require(parse({"--no-config","--test-inputs","--video-filter","auto"}).video_filter==sr::VideoFilter::automatic,"Explicit auto on both hosts");
-                require(parse({"--config",display_filter.path.string(),"--test-inputs","--video-filter","none"}).video_filter==sr::VideoFilter::none,"CLI none overrides filtering on both hosts");
-                bool rejected=false;try{parse({"--no-config","--test-inputs","--video-filter","nearest"});}
-                catch(const std::invalid_argument&){rejected=true;}
-                require(rejected,"Unknown disc filter rejected");
-            }
-        }
-        require(sr::resolve_video_filter(sr::VideoFilter::none)==sr::VideoFilter::none &&
-                sr::disc_sampling_mode(sr::VideoFilter::none)==sr::DiscSampling::current,"None preserves the original CPU nearest path");
         require(!parse_options({"--no-config","--test-inputs","--startup-cache=off"}).startup_cache,"Disable startup cache");
         require(parse_options({"--no-config","--test-inputs","--real-time-startup"}).real_time_startup,"Real-time startup CLI");
         require(sr::windows_host::parse_options({"--no-config","--test-inputs","--real-time-startup","--frames","3"}).runtime.real_time_startup,"Windows real-time startup flag preserves following option");
@@ -122,21 +97,11 @@ int main(int argc,char** argv) {
         }
         TemporaryConfig config;
 #if SR_DIAGNOSTICS
-        config.write("assets = configured assets\nheadless = 15000\n");
-        windows=sr::windows_host::parse_options({"--config",config.path.string(),"--trace","override.csv","--no-save"});
-        require(windows.legacy==std::vector<std::string>{"configured assets","--trace","override.csv"} && windows.runtime.no_save,"Windows diagnostic CLI mode overrides config");
-        config.write("assets = configured assets\nno-inhibition = on\n");
-        windows=sr::windows_host::parse_options({"--config",config.path.string(),"--no-inhibition=off"});
-        require(windows.legacy==std::vector<std::string>{"configured assets"},"Disable configured diagnostic boolean");
-        config.write("assets = configured assets\nplayback-check = trace.csv\nstart-field = 7000\n");
-        windows=sr::windows_host::parse_options({"--config",config.path.string(),"--start-field","6000"});
-        require(windows.legacy==std::vector<std::string>{"configured assets","--playback-check","trace.csv","--start-field","6000"},"Windows playback supplement override");
-        windows=sr::windows_host::parse_options({"--config",config.path.string(),"--recorded-inputs","inputs.bin"});
-        require(windows.legacy==std::vector<std::string>{"configured assets","--playback-check","trace.csv","--recorded-inputs","inputs.bin"},"CLI chooses alternative playback supplement");
-#else
-        config.write("assets = configured assets\nheadless = 15000\n");
-        bool diagnostic_rejected=false;try{sr::windows_host::parse_options({"--config",config.path.string()});}catch(const std::exception&){diagnostic_rejected=true;}
-        require(diagnostic_rejected,"Release rejects configured diagnostic mode");
+        config.write("presentation-check = on\n");
+        require(sr::windows_host::parse_options({"--config",config.path.string()}).presentation_check,
+                "Configured Windows renderer check");
+        require(!sr::windows_host::parse_options({"--config",config.path.string(),
+                "--presentation-check=off","--test-inputs"}).presentation_check,"Disable configured renderer check");
 #endif
         config.write("\xef\xbb\xbf# comment\r\n assets = configured assets\nno-save = on\nno-audio = on\n"
             "vsync = off\nsteering-invert = on\nframes = 5\n"

@@ -1,8 +1,7 @@
 # Display-resolution overlay composition
 
 Interactive Windows and SDL playback submit separate immutable layers: the
-640x480 calibrated fallback background, a captured 320x256 VGG field, the bezel,
-and an immutable decoded 760x488 picture for direct disc sampling.
+captured 320x256 VGG field, the bezel, and an immutable decoded 720×524 disc picture.
 The native overlay texture is 320x260: four transparent rows preserve the
 existing framing margin. CPU execution, raster timing, VRAM addressing, per-row
 palette/opacity capture and disc-region geometry are unchanged.
@@ -17,19 +16,9 @@ The Windows process requests per-monitor-v2 DPI awareness and handles
 
 ## Disc video sampling
 
-### Filter selection
-
-`--video-filter auto|cubic|bilinear|none` (config `video-filter`) selects disc
-resampling independently of VGG coverage and bezel filtering. Auto is cached
-full cubic on Windows/x86 Linux and bilinear on ARM Linux. Both direct-source
-filters sample at final viewport centers with separately clamped road/rearview
-bounds. Cubic retains A=-0.75 and the original 2x2 range clamp, with signed
-vertical interpolation cached per decoded picture and viewport height.
-
-Explicit none bypasses source sampling/cache and restores the original CPU
-expansion into 640x480 followed by nearest display selection, including strict
-horizontal doubling. It is never automatic. Very small/software fallback and
-overlay/bezel behavior remain unchanged. See [production video](PRODUCTION-VIDEO.md).
+The GPU samples the native 720×524 indexed picture at the selected line and
+parity. Matched pictures share one road transform across both fields. The
+rearview uses its fixed aperture. See [production video](PRODUCTION-VIDEO.md).
 
 ## Coverage and filtering
 

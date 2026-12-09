@@ -27,10 +27,8 @@ exit because it contains no persistent data to update.
 ## Compatibility and overrides
 
 The cache is bound to the exact running executable, loaded ROM/PROM content,
-compiled clock schedule, and the disc data that drives emulation. Legacy
-playback also binds its verified video identity. Indexed playback binds its
-picture index, timed receiver records and relevant timing options. The
-indexed checkpoint stores receiver SRAM, any publication in flight,
+compiled clock schedule, the indexed picture table, timed receiver records
+and relevant timing options. The checkpoint stores receiver SRAM, any publication in flight,
 transport state and recent scan geometry.
 It is a native, same-build checkpoint, not a portable general save-state format.
 Rebuilding/updating the executable, changing ROMs, or changing disc data causes
@@ -44,7 +42,7 @@ ROM startup. Restore failures roll the board back to its pristine boot state.
 - `--no-save`: bypass the cache as well as NVRAM saving.
 Held controls do not bypass restoration or prevent cache creation.
 
-Windows diagnostic playback and SDL replay/metrics/warmup modes bypass the
+Indexed replay, recording, metrics and warmup modes bypass the
 cache to preserve their established field numbering and workloads. Host audio,
 video decoders, windows, and input devices are initialized normally and are not
 serialized. Callback bindings and owning pointers are retained by freshly
@@ -69,11 +67,9 @@ Tests also cover missing/disabled/incompatible caches, file corruption, a
 checksum-valid truncated device checkpoint, transactional restore rollback,
 and independent preservation of current NVRAM.
 
-The test validates the media once and owns its immutable packet bytes and bound
-identity in a `VerifiedDiscData` object. Every test arm still resets the board
-and constructs a fresh sound board. Reattachment uses the verified bytes, not a
-pathname-based validation cache. Ordinary file loads still validate their media;
-file tests exercise corrupt payloads, mismatched video, and source-file changes.
+The test opens the indexed MP4 once. Each test arm resets the board, reattaches
+the validated picture index and timed receiver records, and constructs a fresh
+sound board. An ordinary launch validates the indexed MP4 when it opens it.
 
 The field-comparison helper is optimized independently of the Debug core and
 test driver. It reuses pixel/serialization buffers and hashes a read-only view

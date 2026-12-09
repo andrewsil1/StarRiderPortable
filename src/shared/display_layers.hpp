@@ -1,6 +1,8 @@
 #pragma once
 #include "overlay_snapshot.hpp"
 #include "bezel.hpp"
+#include "rf_bundle.hpp"
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -26,9 +28,6 @@ struct DisplayLayers {
     // Optional immutable decoded picture for direct D3D/GL/GLES sampling.
     // A queued field owns its source; the decoder may reuse its buffer immediately.
     std::shared_ptr<const std::vector<std::uint32_t>> disc_source;
-    int disc_displacement=0;
-    bool disc_expanded=false;
-    bool disc_full_gpu=false;
     std::optional<RfDisplayPair> rf_pair;
     // Experimental rolling presentation: each parity keeps its own picture
     // and geometry. Null means that parity has no valid video to present.
@@ -45,17 +44,53 @@ public:
     std::uint64_t bezel_revision() const {return bezel.revision();}
     void compose(const DisplayLayers& layers,unsigned width,unsigned height,
                  std::vector<std::uint32_t>& out) {
-        if(layers.background.size()!=output_pixels || !width || !height)
+        if((!layers.rf_pair && layers.background.size()!=output_pixels) || !width || !height)
             throw std::runtime_error("Invalid layered display dimensions");
         out.resize(std::size_t(width)*height);
-        for(unsigned y=0;y<height;++y) {
-            const auto sy=std::uint64_t(2*y+1)*output_height/(2*height);
-            for(unsigned x=0;x<width;++x) {
-                const auto sx=std::uint64_t(2*x+1)*output_width/(2*width);
-                out[std::size_t(y)*width+x]=layers.background[sy*output_width+sx];
+        if(layers.rf_pair) {
+            std::vector<std::uint32_t> ink;
+            layers.overlay.texture_pixels(ink);
+            for(unsigned y=0;y<height;++y) {
+                const auto line=32+(2*y+1)*480/(2*height);
+                const auto parity=line&1;
+                const auto& field=layers.rf_pair->field[parity];
+                const auto& source=layers.rf_rolling ? layers.rf_rolling_sources[parity] : layers.disc_source;
+                if(source && source->size()!=media::RfBundle::width*media::RfBundle::height)
+                    throw std::runtime_error("Invalid indexed picture dimensions");
+                const bool expand=field.expand && line<362;
+                const unsigned source_row=line+(expand?10:12);
+                const unsigned overlay_row=16+(2*y+1)*240/(2*height);
+                const float gain=layers.rf_light_gain[parity];
+                for(unsigned x=0;x<width;++x) {
+                    const int column=60+(2*x+1)*624/(2*width);
+                    const int sx=expand ? 9*column+8236-18*int(field.pan) : 18*column-796;
+                    const auto disc=source && field.video_enabled && sx>=0 && sx<16*media::RfBundle::width ?
+                        (*source)[source_row*media::RfBundle::width+sx/16] : 0u;
+                    const auto over=ink[overlay_row*320+6+(2*x+1)*312/(2*width)];
+                    const unsigned opacity=over>>24;
+                    auto pixel=0xff000000u;
+                    for(unsigned shift:{0u,8u,16u}) {
+                        const float value=float((disc>>shift)&255u)/255.f;
+                        float faded=value;
+                        if(gain<1.f) {
+                            const float linear=(value<=.04045f ? value/12.92f : std::pow((value+.055f)/1.055f,2.4f))*gain;
+                            faded=linear<=.0031308f ? 12.92f*linear : 1.055f*std::pow(linear,1.f/2.4f)-.055f;
+                        }
+                        pixel|=(((over>>shift)&255u)+unsigned(std::lround(faded*(255-opacity))))<<shift;
+                    }
+                    out[y*width+x]=pixel;
+                }
             }
+        } else {
+            for(unsigned y=0;y<height;++y) {
+                const auto sy=std::uint64_t(2*y+1)*output_height/(2*height);
+                for(unsigned x=0;x<width;++x) {
+                    const auto sx=std::uint64_t(2*x+1)*output_width/(2*width);
+                    out[std::size_t(y)*width+x]=layers.background[sy*output_width+sx];
+                }
+            }
+            layers.overlay.composite_coverage(out,width,height,coverage);
         }
-        layers.overlay.composite_coverage(out,width,height,coverage);
         if(layers.hide_bezel)return;
         if(bezel.prepare(layers.bezel,layers.bezel_width,layers.bezel_height,width,height))bezel.composite(out);
     }

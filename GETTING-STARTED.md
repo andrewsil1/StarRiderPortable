@@ -28,9 +28,7 @@ Use an external directory such as `C:/games/starrider-assets`. Put the indexed
 MP4 wherever you keep your media and pass its path with `--rf-media`. The MP4 already contains the field data. See the
 [indexed launch instructions](README.md#indexed-laserdisc-media).
 
-Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
-ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
-the original CPU expansion and nearest selection and is never the default.
+
 
 ### 2. Compile and install
 
@@ -102,9 +100,7 @@ Pass the indexed MP4 path with `--rf-media` and
 `--renderer opengles2` (or `opengl`). The field data is already in the MP4.
 See the [indexed launch instructions](README.md#indexed-laserdisc-media).
 
-Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
-ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
-the original CPU expansion and nearest selection and is never the default.
+
 
 ### 2. Compile and install
 
@@ -185,9 +181,7 @@ Use the same [asset checklist](#asset-checklist). Copy the indexed MP4,
 ROMs, and artwork to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
 `/userdata/starrider-assets` on Batocera. Conversion need not run on the SBC.
 
-Playback uses `video-filter = auto`: cubic on Windows/x86 Linux, bilinear on
-ARM Linux. Explicit `cubic`, `bilinear` and `none` are available; none restores
-the original CPU expansion and nearest selection and is never the default.
+
 
 ### 2. Compile and install
 
@@ -367,7 +361,7 @@ distribution-specific paths and emulator registration.
 
 ## Asset checklist
 
-For the newer indexed MP4, use the [indexed playback instructions](README.md#indexed-laserdisc-media). The MP4 and ROMs are supplied separately; sidecar instructions below apply only to the legacy player.
+Supply the indexed MP4 and ROMs separately.
 
 Keep game data outside the clone. Directory names and ROM filenames are
 case-sensitive on Linux. Extract assets rather than placing a ROM ZIP here.
@@ -376,11 +370,7 @@ case-sensitive on Linux. Extract assets rather than placing a ROM ZIP here.
 starrider-assets/
   roms/                             Original named ROM/PROM files
   frontal/frontal-hd.bmp            Supplied procedural bezel; custom HD artwork may replace it
-  video/StarRider_H264.mp4
-  video/StarRider_H264.mp4.frames
-  video/StarRider_H264.mp4.biphase
-  video/StarRider_H264.mp4.json       Retain preparation/provenance report
-  video/StarRider_H264.mp4.biphase.json
+  video/StarRider_Indexed.mp4       Indexed H.264/AAC MP4 with embedded field records
   NVRAM.BIN                         Optional original 1024-byte settings seed
 ```
 
@@ -392,10 +382,7 @@ The [loader](src/shared/core.cpp) and [sound loader](src/shared/sound_board.cpp)
 define the accepted names and sizes. Do not assume another ROM set's filenames
 are interchangeable.
 
-Only legacy playback requires the `.frames` index and matching `.biphase` data.
-The sidecars are bound to the exact MP4. Do not substitute the MAME CHD or the
-corrected AVI directly. See [media status](docs/PRODUCTION-VIDEO.md#media-preparation)
-before generating a replacement bundle.
+See [media requirements](docs/PRODUCTION-VIDEO.md) for the indexed MP4 profile.
 
 ## Control mapping reference
 
@@ -566,19 +553,14 @@ frontend installations set their own state path. Set `nvram = /absolute/file`
 to choose another file (create its parent on Windows). `no-save = on` suppresses
 writes without clearing existing settings. Preserve your save when updating.
 
-## Development and alternate code paths
+## Development tools
 
-These are separate from normal emulator/control configuration. Leave them out
-of the play config and use a separate development config with a **Debug** build.
-Release rejects Debug options, even entries assigning them `off`.
-
-- **Alternate timing/emulation paths:** Windows `no-inhibition` and
-  the documented disc-data experiments. These
-  compare emulation behavior; they are not normal speed or control adjustments.
-- **Diagnostics:** replay/recorded inputs, traces, profiling/metrics, bounded
-  playback audits, media/scene/presentation checks and headless test modes.
-  See the separate Debug sections of the platform config templates and
-  [Windows development commands](docs/WINDOWS-HOST.md#development-commands).
+- Indexed replay, recording and field metrics are available in both Release and
+  Debug. See [indexed LaserDisc media options](docs/OPTIONS.md#indexed-laserdisc-media-both).
+- For headless playback and the asset-backed decoder and audio checks, see the
+  [host validation guide](docs/HOST-INTERFACES.md#validation).
+- The [Windows development check](docs/WINDOWS-HOST.md#development-commands)
+  verifies Direct3D pixel readback in Debug builds.
 - **Compiler troubleshooting:** `STARRIDER_ENABLE_IPO=OFF` (Windows script:
   `-EnableIPO:$false`) disables link-time optimization. Keep normal Release
   defaults unless diagnosing a toolchain problem.

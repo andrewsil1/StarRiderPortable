@@ -135,20 +135,9 @@ how the distro built SDL and on the session's permissions. See
 [SDL driver selection](https://wiki.libsdl.org/SDL2/SDL_HINT_VIDEODRIVER) and
 [KMS device selection](https://wiki.libsdl.org/SDL2/SDL_HINT_KMSDRM_DEVICE_INDEX).
 
-`--renderer` chooses an enumerated SDL renderer, such as `opengles2`, `opengl` or
-`software`. Explicit requests fail if unavailable. Auto requests acceleration
-and falls back to software; the selected driver/renderer and actual vsync flag
-are printed. The default window and disc/bezel coordinates are 640x480.
-OpenGL/GLES playback composes the native overlay with fractional coverage
-directly at the current drawable's centered 4:3 viewport. Integer scaling,
-display selection and desktop/exclusive fullscreen remain supported. The
-legacy finished-image path retains nearest/linear filtering; live GPU layers
-use coverage for the overlay and `--video-filter auto|cubic|bilinear|none` for
-disc video. Auto uses cached cubic on x86 and bilinear on ARM. Cubic/bilinear
-sample the decoded source directly; none restores CPU expansion and nearest
-selection and is never automatic. Bezel pixels retain their cached treatment.
-See [display composition](DISPLAY-COMPOSITION.md) for resize behavior and
-the CPU fallback for software rendering or very small windows.
+Indexed playback uses `opengles2` by default. Select `opengl` for desktop GL.
+The renderer composes the native overlay and indexed disc at the current
+drawable's centered 4:3 viewport. See [display composition](DISPLAY-COMPOSITION.md).
 It runs the core at 60000/1001 fields/s; blocking presentation/device behavior
 can still miss deadlines. The first delivered field establishes the host pacing
 epoch, so cold decoder/driver startup does not leave permanent scheduling debt.
@@ -202,7 +191,7 @@ Paths resolve against the working directory, as CLI paths do.
 
 Boolean switches use `on`/`off` in config. CLI switches also accept `=on`/`=off`,
 so `--no-audio=off` restores audio even if config has `no-audio = on`.
-`frames = 0` means unlimited. Debug replay/metrics options remain Debug-only.
+`frames = 0` means unlimited. Indexed replay and field metrics also work in Release builds.
 Invalid config entries report the file and line; final cross-option/calibration
 validation runs after CLI overrides.
 

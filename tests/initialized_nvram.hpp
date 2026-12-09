@@ -1,6 +1,7 @@
 #pragma once
 #include "core.hpp"
 #include "sound_board.hpp"
+#include "rf_presentation.hpp"
 #include "field_pipeline.hpp"
 #include <chrono>
 #include <filesystem>
@@ -13,7 +14,8 @@ inline void initialize_nvram(const std::filesystem::path& assets,
                              const std::filesystem::path& destination) {
     sr::load(assets, destination); // Caller supplies a new, nonexistent private file.
     sr::use_disc_sync_timing();
-    sr::load_disc_data(assets / "video/StarRider_H264.mp4");
+    Media media(assets/"video/StarRider_Indexed.mp4",Media::IndexedRf{});
+    sr::load_indexed_rf(media);
     sr::SoundBoard sound(assets);
     sr::connect_sound(&sound);
     struct Disconnect { ~Disconnect() { sr::connect_sound(nullptr); } } disconnect;

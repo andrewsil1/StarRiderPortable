@@ -12,15 +12,6 @@
 #include <mutex>
 #include <thread>
 namespace sr_video {
-inline std::vector<std::int64_t> legacy_index(const std::filesystem::path& file) {
-    std::ifstream index(std::filesystem::path(file).concat(".frames"));
-    std::vector<std::int64_t> timestamps;
-    for (std::int64_t stamp; index >> stamp;) timestamps.push_back(stamp);
-    if (timestamps.empty() || !std::is_sorted(timestamps.begin(), timestamps.end()))
-        throw std::runtime_error("Missing or invalid .frames index");
-    return timestamps;
-}
-
 struct Decoder {
     sr::media::VideoDecoder video;
     std::vector<std::int64_t> timestamps;
@@ -49,7 +40,6 @@ struct Decoder {
         slot->age = ++cache_age;
     }
 
-explicit Decoder(const std::filesystem::path& file) : Decoder(file, legacy_index(file), 760, 488) {}
 Decoder(const std::filesystem::path& file, std::vector<std::int64_t> index, int width, int height)
     : video(file, width, height), timestamps(std::move(index)) {}
 const std::vector<std::uint32_t> &frame(int ordinal) {
@@ -143,7 +133,6 @@ class Prefetch {
         }
     }
   public:
-    explicit Prefetch(const std::filesystem::path &file) : Prefetch(file, legacy_index(file), 760, 488) {}
     Prefetch(const std::filesystem::path &file, std::vector<std::int64_t> index, int width, int height)
         : worker([this, file, index=std::move(index), width, height]() mutable {
             run(file, std::move(index), width, height);

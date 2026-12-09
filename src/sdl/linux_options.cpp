@@ -80,7 +80,6 @@ void apply_options(Options& options,const std::vector<std::string>& args) {
         else if(arg=="--no-save") options.no_save=true;
         else if(arg=="--video-driver") options.video_driver=value();
         else if(arg=="--renderer") options.renderer=value();
-        else if(arg=="--video-filter") options.video_filter=parse_video_filter(value());
         else if(arg=="--audio-driver") options.audio_driver=value();
         else if(arg=="--audio-device") options.audio_device=value();
         else if(arg=="--display") options.display=int(number(value(),0,63,arg));
@@ -151,11 +150,6 @@ void apply_options(Options& options,const std::vector<std::string>& args) {
             options.joysticks.push_back(entry);
         }
         else if(arg=="--bind") options.bindings.push_back(assignment(value(),arg));
-#if SR_DIAGNOSTICS
-        else if(arg=="--replay") options.replay=value();
-        else if(arg=="--warmup") options.warmup=number(value(),0,10000000,arg);
-        else if(arg=="--metrics") options.metrics=value();
-#endif
         else if(!arg.empty() && arg[0]!='-' && options.assets.empty()) options.assets=utf8_path(arg);
         else throw std::invalid_argument("Unknown argument: "+arg);
     }
@@ -269,10 +263,6 @@ Options parse_layers(const ArgumentLayers& layers,Options options,bool require_a
             throw std::invalid_argument("Set --nvram or HOME/XDG_STATE_HOME, or use --no-save");
 #endif
     }
-#if SR_DIAGNOSTICS
-    if(options.warmup && options.replay.empty()) throw std::invalid_argument("--warmup requires --replay");
-    if(!options.metrics.empty() && !options.frames) throw std::invalid_argument("--metrics requires bounded --frames");
-#endif
     return options;
 }
 Options parse_options(const std::vector<std::string>& args) {return parse_layers(read_arguments(args));}
@@ -296,7 +286,6 @@ Display (SDL):
   --size WIDTHxHEIGHT         Window size, or exclusive fullscreen mode
   --vsync on|off              Default on; emulation keeps 60000/1001 Hz cadence
   --scale nearest|linear      Default nearest; preserve 4:3 display aspect ratio
-  --video-filter auto|cubic|bilinear|none  Disc sampling: auto uses cubic on x86, bilinear on ARM
   --integer-scale             Restrict scaling to integer factors
 
 Audio (SDL):
@@ -356,9 +345,6 @@ Inspection:
 )"
 #if SR_DIAGNOSTICS
     R"(Debug only:
-  --replay FILE               Recorded ordinary 16-bit input masks
-  --warmup N                  Replay N fields before opening video/audio work
-  --metrics FILE.csv          Bounded per-field timing; requires --frames
 )"
 #endif
     ;

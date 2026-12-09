@@ -1,7 +1,6 @@
 #pragma once
 #include "build_config.hpp"
 #include "host.hpp"
-#include "disc_sampling.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -35,7 +34,7 @@ class Presenter : public sr::host::VideoOutput {
     };
 
 #endif
-    explicit Presenter(HWND window,sr::VideoFilter filter=sr::VideoFilter::automatic);
+    explicit Presenter(HWND window);
     ~Presenter() override;
     void present(const std::vector<std::uint32_t> &pixels);
     void present_at(const std::vector<std::uint32_t> &pixels,

@@ -20,24 +20,9 @@ struct Controls {
 };
 struct VideoSource {
     virtual ~VideoSource() = default;
-    // Top-down 760 x 488 packed 0xAARRGGBB. Borrow valid until the next frame call.
+    // Top-down 720×524 packed 0xAARRGGBB. Borrow valid until the next frame call.
     virtual const std::vector<std::uint32_t>& frame(int ordinal) = 0;
     virtual void prefetch_frame(int ordinal) = 0;
-};
-struct FieldAudio {
-    virtual ~FieldAudio() = default;
-    // Render/mix one disc interval plus integrated four-channel board effects.
-    // Returned PCM is signed 16-bit at 48 kHz in the adapter's fixed layout
-    // (stereo, or FL/FR/BL/BR for Windows output). With submit,
-    // the adapter must own/copy it until the device completes consumption.
-    virtual std::vector<short> audio(int ordinal, int step, bool submit,
-        const std::vector<sr::EffectsSample>& effects,
-        const DiscAudioField& field) = 0;
-    // Preparation may finish before the scheduled device release. Submission
-    // retains the same copy/ownership contract as audio(..., true, ...).
-    virtual void submit(const std::vector<short>& pcm) = 0;
-    virtual void silence() = 0; // Explicit cancellation, never seek recovery.
-    virtual void drain() = 0;   // Finish queued output or propagate device failure.
 };
 struct VideoOutput {
     virtual ~VideoOutput() = default;

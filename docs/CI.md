@@ -35,7 +35,7 @@ their logs/annotations for runtime deprecation warnings.
 ## Asset isolation
 
 Both asset cache paths are explicitly empty. ROMs, laserdisc captures, MP4s,
-sidecars, bezel artwork and player saves are neither downloaded nor required.
+bezel artwork and player saves are neither downloaded nor required.
 The workflow does not upload artifacts, cache the workspace, package, install,
 publish releases or request repository write permissions. Keep game assets
 outside the repository as described in [the layout guide](DIRECTORY-LAYOUT.md).
@@ -78,7 +78,6 @@ skips rather than treating a successful job alone as proof every test ran.
 - Neither job proves gameplay, ROM startup, media decoding against the real
   capture, physical controls, audiovisual equivalence, or ARM/Batocera behavior.
 - Python is used by CPU source generation and the registered Python checks.
-  Optional video-cleanup tests/dependencies are not part of this CTest workflow.
 
 Windows downloads the same rolling BtbN FFmpeg 8.1 LGPL shared SDK family
 documented in [Windows setup](WINDOWS-HOST.md). It verifies SHA-256 using the

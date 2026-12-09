@@ -93,20 +93,5 @@ struct DiscSampleClock {
         --remaining_fields;
         return result;
     }
-    double begin(int frame, int step, std::int64_t timestamp, unsigned samples) {
-        remaining_fields = 0;
-        if (step <= 0) {
-            active = false;
-            return 0;
-        }
-        if (!active || frame != next_frame || step != previous_step)
-            cursor = timestamp * (double(disc_audio_sample_rate_hz) / media_timestamp_ticks_per_second);
-        double start = cursor;
-        cursor += double(samples) * step;
-        next_frame = frame + step;
-        previous_step = step;
-        active = true;
-        return start;
-    }
 };
 } // namespace sr

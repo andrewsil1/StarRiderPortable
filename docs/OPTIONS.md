@@ -76,7 +76,6 @@ Normal indexed playback can use the startup checkpoint cache.
 | --- | --- | --- |
 | `--size WIDTHxHEIGHT` | Both | Client size; lowercase x, each dimension 64..16384. Default 640x480. SDL exclusive mode also uses this size. |
 | `--fullscreen off\|desktop\|exclusive` | Both | SDL default off; Windows default desktop and rejects exclusive. Desktop uses the desktop resolution, preserving centered 4:3. |
-| `--video-filter auto\|cubic\|bilinear\|none` | Both | Disc sampling; default auto selects cubic on Windows/x86 Linux, bilinear on ARM Linux. none uses original CPU expansion/nearest sampling. Software/tiny-viewport fallback unchanged. Separate from SDL scale. |
 | `--no-bezel` | Both | Initially hide bezel; default off. F1 toggles at runtime. |
 | `--video-driver NAME` | SDL | Default auto preserves SDL environment. Examples wayland, x11, kmsdrm. none is only for list-devices/test-inputs. |
 | `--renderer NAME` | SDL | Default auto; examples opengles2, opengl, software. Availability depends on SDL/build. |
@@ -157,48 +156,6 @@ guides for complete source limits and binding examples.
 | `--list-devices` | Print SDL displays/audio/controllers or Windows WinMM controllers and exit; default off. |
 | `--test-inputs` | Inspect live bindings without ROMs/media; default off. frames limits samples. SDL video-driver none permits console-only joystick inspection. |
 
-## Debug-only SDL diagnostics
+## Windows Debug renderer check
 
-Unset unless selected. Release rejects these options, including config keys.
-
-| Option | Meaning |
-| --- | --- |
-| `--replay FILE` | Recorded little-endian 16-bit ordinary input masks, one per field; enough masks for warmup plus output required. |
-| `--warmup N` | 0..10000000 replay fields before output, default 0; nonzero requires replay. |
-| `--metrics FILE.csv` | Per-field timing and associated .state.csv, .presentation.csv, .execution.csv; requires frames > 0. Existing outputs can be overwritten. |
-
-## Debug-only Windows diagnostics
-
-Select at most one enabled mode per config/CLI layer. CLI mode replaces configured
-mode; a different mode clears configured playback supplements. All modes require
-assets except presentation-check. Output parents/directories must exist and
-outputs may overwrite files. No mode is selected by default. These are diagnostic
-workflows, not production speed switches. Config counts are required even where
-CLI counts may be omitted. Detailed mode contracts are in the Windows template.
-
-| Mode | Meaning |
-| --- | --- |
-| `--presentation-check` | Synthetic D3D11 readback window; no assets. Boolean. |
-| `--geometry-check DIR` | Four synthetic transform geometry images. |
-| `--disc-data FILE` | Legacy interactive playback using captured decoded packets instead of its sidecar; positive multiple of 42 bytes. Not used with indexed MP4s. |
-| `--scripted-check [N]` | Scripted gameplay check; default CLI count 15000. |
-| `--headless [N]` | Neutral-input steps and diagnostic state; default CLI count 15000. |
-| `--trace FILE.csv` | 15000 scripted steps, state/hash trace and FILE.commands.csv. |
-| `--preview FILE.ppm` | 15000 scripted steps, final composite image. |
-| `--text-check DIR` | Scripted overlay snapshots from step 6000 every 200 steps when redrawn, plus blits.csv. |
-| `--playback-check FILE.csv` | Bounded playback audit; normally 2400 fields from startup. |
-| `--playback-quiet FILE.json` | Quieter audit; normally 7000 warmup and 3000 output fields. |
-| `--scene-check DIR` | Fixed scene/seek-frame exports. |
-| `--media-check` | Seek/audio validation; writes video/modern_seek_checks.csv under assets. Boolean. |
-| `--no-inhibition` | Interactive permissive-sync comparison. Boolean. |
-
-Playback supplements require playback-check or playback-quiet; choose one:
-
-- `--start-field N`: 0..7000 neutral warmup fields followed by 3000 outputs.
-- `--recorded-inputs FILE`: exactly 36000 bytes (18000 two-byte input masks),
-  13000 warmup plus 3000 outputs. A CLI supplement replaces the configured one.
-
-Headless/scripted counts use signed 32-bit decimal parsing; nonpositive counts
-execute no steps and a too-short scripted run fails its gameplay assertion.
-Playback-test NVRAM is not saved. See [Windows host](WINDOWS-HOST.md) and
-[Linux host](LINUX-HOST.md) for operational setup.
+Use `--presentation-check` to validate Direct3D pixel readback with synthetic inputs.

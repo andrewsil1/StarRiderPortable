@@ -66,8 +66,7 @@ outside this row-level model.
 
 The shared `FieldPacer::schedule` takes prepared-output readiness and returns a
 target **presentation release time**. The first picture/PCM preparation establishes
-the epoch; subsequent targets follow the exact rational field rate (or the legacy
-frame rate). Isolated overruns do not shift later targets. Suspension recovery
+the epoch; subsequent targets follow the exact rational field rate. Isolated overruns do not shift later targets. Suspension recovery
 rebases host time only. The existing recovery thresholds remain explicit host
 policy: 100 ms for Windows, 250 ms for SDL, strictly exceeded before recovery.
 
@@ -78,11 +77,9 @@ readiness, intentional pacing waits, API entry and API return are distinct
 observations. Neither an enqueue return nor a blocking present return establishes
 physical scanout. In particular, SDL output return no longer establishes the
 ordinary host's pacing epoch.
-SDL metrics retain output-return minus release-target as `lateness_ms`; positive
-values can include expected vsync blocking and are not, by themselves, missed
-preparation deadlines. Its separate `timer_ms` is intentional host pacing.
+Indexed SDL metrics report preparation readiness, audio submit time, and draw and present time. Present time can include expected VSync blocking.
 
-Windows prepares PCM through `FieldAudio::audio(..., false, ...)`, then releases
+Windows prepares PCM through `Media::audio`, then releases
 it through `submit` at the scheduled boundary. This performs no second decode or
 mix. Its D3D mailbox can replace/expire visual snapshots; that output policy does
 not skip board fields or generated audio. Shutdown joins the board worker before
@@ -131,8 +128,7 @@ and [cabinet encoder calibration](CABINET-CONTROLS.md).
 FFmpeg 6 or newer development libraries are required: `avformat`, `avcodec`,
 `avutil`, `swscale`, `swresample`. The command-line FFmpeg executable alone is
 insufficient for linking the runtime decoder. Indexed playback reads timed
-field records from the 720 x 524 MP4. The 760 x 488 legacy player uses an
-external `.frames` index in 100 ns units and a hash-bound `.biphase` file.
+field records and video timestamps from the 720×524 MP4.
 Common output is 640 x 480, packed RGB on the existing little-endian host model. PCM is interleaved signed 16-bit at 48 kHz:
 stereo for SDL/decode-only, or FL/FR/BL/BR for the Windows adapter. WASAPI uses
 `WAVEFORMATEXTENSIBLE`, `KSAUDIO_SPEAKER_QUAD` and `AUTOCONVERTPCM` so the Windows
@@ -190,9 +186,10 @@ build-linux/starrider_headless /path/to/assets 64
 build-linux/starrider /path/to/assets
 ```
 
-`starrider_headless` exercises real board timing, verified disc data, FFmpeg
-video/audio, composition and sound generation without a display/audio device or
-NVRAM writes. `starrider` is the interactive SDL2 Linux player. SDL2 2.24+ is
+`starrider_headless` consumes the indexed MP4 and exercises board timing,
+FFmpeg video/audio, CPU composition and sound generation without opening
+output devices or writing NVRAM. You can pass an indexed replay recording as
+the third argument. `starrider` is the interactive SDL2 Linux player. SDL2 2.24+ is
 required by default; `-DSTARRIDER_BUILD_LINUX_HOST=OFF` builds only the portable
 headless host and checks. An isolated SDL SDK prefix can use `-DSDL2_ROOT=...`.
 
@@ -213,9 +210,5 @@ another thread. These are software correctness checks, not physical latency meas
 `staged_worker_checks` covers exact 1/2/257-field limits, separate board and
 preparation owners, two recycled output buffers, errors and active-stage joins.
 `worker_partition_checks` covers inherited allowed CPU sets, disabled/restricted
-fallback and restoration. The actual Debug SDL application's existing
-replay/metrics path additionally writes `.state.csv`, `.presentation.csv` and
-`.execution.csv` audit sidecars. `tools/check_field_output_audit.py` compares
-them with a serial-reference run, including the last executed core field.
-This audit is compiled out of Release builds; its timings are correctness
-evidence, not physical cabinet performance measurements.
+fallback and restoration. The interactive host can write field metrics for an
+indexed replay using `--rf-metrics FILE`.

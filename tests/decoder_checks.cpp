@@ -1,4 +1,6 @@
 #include "decoder_ffmpeg.hpp"
+#include "rf_indexed.hpp"
+#include "rf_bundle.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -8,24 +10,22 @@
 int main(int argc,char** argv) {
     try {
         if(argc<2) return 2;
-        const auto file=std::filesystem::path(argv[1])/"video/StarRider_H264.mp4";
-        std::ifstream index(std::filesystem::path(file).concat(".frames"));
-        std::vector<std::int64_t> stamps;
-        std::int64_t value;while(index>>value)stamps.push_back(value);
+        const auto file=std::filesystem::path(argv[1])/"video/StarRider_Indexed.mp4";
+        const auto stamps=sr::media::read_rf_indexed(file).video_index;
         if(stamps.size()<105)throw std::runtime_error("Insufficient indexed frames");
-        sr::media::VideoDecoder decoder(file);
+        sr::media::VideoDecoder decoder(file,sr::media::RfBundle::width,sr::media::RfBundle::height);
         for(unsigned ordinal:{0u,68u,67u,104u,3u,68u,unsigned(stamps.size()-1)}) {
             decoder.seek(stamps.at(ordinal)); const auto image=decoder.decode(stamps.at(ordinal));
-            sr::media::VideoDecoder fresh(file);fresh.seek(stamps.at(ordinal));
+            sr::media::VideoDecoder fresh(file,sr::media::RfBundle::width,sr::media::RfBundle::height);fresh.seek(stamps.at(ordinal));
             if(image!=fresh.decode(stamps.at(ordinal)))throw std::runtime_error("Seek history changed frame");
             if(ordinal==68 && argc==3) {
                 std::ofstream out(argv[2],std::ios::binary);
                 out.write(reinterpret_cast<const char*>(image.data()),image.size()*4);
             }
         }
-        sr::media::VideoDecoder prediction(file);
+        sr::media::VideoDecoder prediction(file,sr::media::RfBundle::width,sr::media::RfBundle::height);
         prediction.seek(stamps[68]);prediction.decode(stamps[68]);
-        sr::media::VideoDecoder preceding(file);preceding.seek(stamps[67]);
+        sr::media::VideoDecoder preceding(file,sr::media::RfBundle::width,sr::media::RfBundle::height);preceding.seek(stamps[67]);
         if(prediction.decode(stamps[67])!=preceding.decode(stamps[67]) ||
            prediction.timestamp()!=stamps[68])
             throw std::runtime_error("Prediction correction lost a decoded predecessor");

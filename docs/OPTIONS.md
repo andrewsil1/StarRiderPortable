@@ -68,7 +68,7 @@ SDL creates missing save parents. An absent SDL save is seeded from asset NVRAM.
 | --rf-metrics FILE | Write field timing or picture diagnostics. Requires a bounded --frames run. |
 
 Indexed replay, recording and metrics require `--no-save`.
-The indexed player does not use the legacy startup checkpoint cache.
+Normal indexed playback can use the startup checkpoint cache.
 
 ## Display and overlays
 

@@ -162,11 +162,20 @@ public:
         observe_fade=adaptive_fade && std::getenv("SR_EXPERIMENT_RF_FADE_READBACK");
     }
 
+    void prime_startup(Media& media,const std::array<RfScannedField,3>& scans) {
+        // Resume from adjacent scan history rather than the intermittent
+        // previews shown during accelerated boot. The caller draws scans[2].
+        *this=RfPresentation{};
+        DisplayLayers unused;
+        update(unused,media,scans[0],{},0);
+        update(unused,media,scans[1],{},0);
+    }
+
     // The board has already scanned this field. Standard weave waits for
     // consecutive A/B fields of the same picture and keeps the last good
-    // pair on a mismatch. Rolling weave instead refreshes one parity at a
-    // time; fading the retained field is a host display option, not board
-    // timing or a change to the decoded data the firmware sees.
+    // pair on a mismatch. Both parities of that picture use the latest
+    // scanned road geometry. Rolling weave refreshes one parity at a time
+    // and can fade the retained field.
     void update(DisplayLayers& layers,Media& media,const RfScannedField& f,
                 const VideoRequest& request,unsigned ordinal) {
         if(rolling) {
@@ -218,6 +227,13 @@ public:
         }
         layers.rf_pair=rf_pair;
         layers.disc_source=source_rf;
+        // Update the display copy without changing captured pair state.
+        if(!rolling && f.valid && source_rf) {
+            for(auto& field : layers.rf_pair->field) {
+                field.pan=f.pan;
+                field.expand=f.expand;
+            }
+        }
         if(rolling) {
             layers.rf_rolling=true;
             layers.rf_rolling_sources=rolling_sources;

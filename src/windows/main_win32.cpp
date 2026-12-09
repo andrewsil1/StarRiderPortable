@@ -558,11 +558,12 @@ int wmain(int argc, wchar_t **argv) {
                 sr::FieldRenderer renderer;
                 std::optional<sr::RfPresentation> rf_presentation;
                 if(rf)rf_presentation.emplace();
-                sr::RfScannedField scanned_rf;
+                std::array<sr::RfScannedField,3> scanned_rf{};
                 renderer.retain_disc_source(disc_sampling!=sr::DiscSampling::current);
                 sr::Startup startup(runtime.real_time_startup
                     SR_DIAGNOSTIC(|| playback)
                 );
+                bool seed_rf_at_startup=rf && !runtime.real_time_startup SR_DIAGNOSTIC(&& !playback);
                 sr::host::Win32Controls controls(window,runtime);
                 unsigned runtime_fields=0;
                 sr::host::Controls& input_host = controls;
@@ -605,14 +606,14 @@ int wmain(int argc, wchar_t **argv) {
                     if(!rf_replay.empty())in=sr::rf_replay_input(rf_replay,unsigned(field)+runtime.rf_warmup);
                     return in;
                 };
-                sr::StartupCache cache(runtime.nvram,!rf && runtime.startup_cache && !runtime.real_time_startup && !runtime.no_save
+                sr::StartupCache cache(runtime.nvram,runtime.startup_cache && !runtime.real_time_startup && !runtime.no_save
                     SR_DIAGNOSTIC(&& !playback && !legacy_playback && !compatibility_timing && !no_inhibition && !captured_data));
                 std::optional<sr::PreparedField> cached_field;
                 sr::FieldWorker worker([&](sr::Input input) {
                     auto prepared=cached_field ? std::move(*cached_field) : sr::prepare_field(input);
                     cached_field.reset();cache.observe(prepared);
                     if(rf) {
-                        scanned_rf=sr::rf_scanned_field();
+                        scanned_rf=sr::rf_recent_scans();
                     }
                     SR_DIAGNOSTIC(prepared.sound_cycles=sound.cycles();)
                     return prepared;
@@ -633,9 +634,13 @@ int wmain(int argc, wchar_t **argv) {
                     if(rf_recording)rf_recording.append(unsigned(tick-1),sr::rf_input_record(in));
                     if(rf_metrics.is_open())rf_metrics<<unsigned(tick-1)+runtime.rf_warmup<<','
                         <<request.frame<<'\n';
-                    auto rf_layers=[&] {
+                    auto rf_layers=[&](bool startup_preview=false) {
                         sr::DisplayLayers layers{{},prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height};
-                        rf_presentation->update(layers,media,scanned_rf,request,unsigned(tick-1)+runtime.rf_warmup);
+                        if(seed_rf_at_startup && !startup_preview) {
+                            rf_presentation->prime_startup(media,scanned_rf);
+                            seed_rf_at_startup=false;
+                        }
+                        rf_presentation->update(layers,media,scanned_rf.back(),request,unsigned(tick-1)+runtime.rf_warmup);
                         return layers;
                     };
                     auto submit_next_input=[&] {
@@ -650,7 +655,7 @@ int wmain(int argc, wchar_t **argv) {
                     if(startup.skip_output(prepared.startup_ready)) {
                         const auto now=std::chrono::steady_clock::now();
                         if(request.redraw && startup.sample_video(now)) {
-                            if(rf)video_output.present_layers_at(rf_layers(),now,unsigned(tick-1)+runtime.rf_warmup);
+                            if(rf)video_output.present_layers_at(rf_layers(true),now,unsigned(tick-1)+runtime.rf_warmup);
                             else {
                             if(renderer.needs_background(request))renderer.background(video_host.frame(request.frame),request);
                             video_output.present_layers_at({renderer.background_pixels(),prepared.overlay,display_bezel,field_debug,bezel_art.width,bezel_art.height,renderer.disc_source(),request.displacement,request.expanded,full_gpu},

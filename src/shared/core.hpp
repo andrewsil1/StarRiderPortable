@@ -20,6 +20,7 @@ struct RfScannedField {
     bool expand=false, valid=false;
 };
 RfScannedField rf_scanned_field();
+std::array<RfScannedField,3> rf_recent_scans();
 void connect_sound(SoundBoard *board);
 std::vector<sr::EffectsSample> take_sound_audio();
 

@@ -27,7 +27,11 @@ exit because it contains no persistent data to update.
 ## Compatibility and overrides
 
 The cache is bound to the exact running executable, loaded ROM/PROM content,
-compiled clock schedule, disc-data payload, and its verified video identity.
+compiled clock schedule, and the disc data that drives emulation. Legacy
+playback also binds its verified video identity. Indexed playback binds its
+picture index, timed receiver records and relevant timing options. The
+indexed checkpoint stores receiver SRAM, any publication in flight,
+transport state and recent scan geometry.
 It is a native, same-build checkpoint, not a portable general save-state format.
 Rebuilding/updating the executable, changing ROMs, or changing disc data causes
 a cache miss. Truncated, corrupt, or incompatible caches fall back to ordinary

@@ -30,7 +30,7 @@ void interrupt(int) {interrupted.store(true,std::memory_order_relaxed);}
 struct ControlField {sr::Input input;bool hide_bezel;unsigned ordinal;};
 struct CapturedField {
     sr::PreparedField field;bool hide_bezel;unsigned ordinal;
-    sr::RfScannedField rf;
+    std::array<sr::RfScannedField,3> rf;
     sr::RfInputRecord input_record{};
     SR_DIAGNOSTIC(std::string checkpoint;)
 };
@@ -186,10 +186,11 @@ int main(int argc,char** argv) {
         SR_DIAGNOSTIC(sr::DisplayCompositor diagnostic_compositor;)
         sr::FieldPacer pacer;unsigned rebases=0,fields=0;
         sr::Startup startup(options.real_time_startup);
-        sr::StartupCache cache(options.nvram,!rf && options.startup_cache && !options.real_time_startup && !options.no_save
+        sr::StartupCache cache(options.nvram,options.startup_cache && !options.real_time_startup && !options.no_save
             SR_DIAGNOSTIC(&& replay.empty() && options.metrics.empty() && !options.warmup));
         std::optional<sr::PreparedField> cached_field;
         bool startup_pending=!options.real_time_startup;
+        bool seed_rf_at_startup=rf && startup_pending;
         const auto startup_began=std::chrono::steady_clock::now();
         // Core state has one owner; preparation sees only captured field copies.
         // SDL events and device calls stay on main. The optional preparation
@@ -201,7 +202,7 @@ int main(int argc,char** argv) {
             auto field=cached_field ? std::move(*cached_field) : sr::prepare_field(controls.input);
             cached_field.reset();cache.observe(field);
             CapturedField captured{std::move(field),controls.hide_bezel,controls.ordinal,
-                rf ? sr::rf_scanned_field() : sr::RfScannedField{}};
+                rf ? sr::rf_recent_scans() : std::array<sr::RfScannedField,3>{}};
             if(rf) {
                 if(recording)captured.input_record=sr::rf_input_record(controls.input);
             }
@@ -222,7 +223,11 @@ int main(int argc,char** argv) {
                 if(rf) {
                     result.layers.emplace(sr::DisplayLayers{{},captured.field.overlay,display_bezel,
                         captured.hide_bezel,bezel.width,bezel.height});
-                    rf_presentation->update(*result.layers,media,captured.rf,request,captured.ordinal+options.rf_warmup);
+                    if(seed_rf_at_startup && !result.accelerating) {
+                        rf_presentation->prime_startup(media,captured.rf);
+                        seed_rf_at_startup=false;
+                    }
+                    rf_presentation->update(*result.layers,media,captured.rf.back(),request,captured.ordinal+options.rf_warmup);
                 } else {
                 if(renderer.needs_background(request))renderer.background(media.frame(request.frame),request);
                 if(request.step)media.prefetch_frame(request.frame+request.step);

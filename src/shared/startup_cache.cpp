@@ -12,7 +12,7 @@
 // from replacing cabinet settings or loading unrelated game state.
 namespace sr {
 namespace {
-constexpr std::array<unsigned char,8> magic{'S','R','B','O','O','T',3,0};
+constexpr std::array<unsigned char,8> magic{'S','R','B','O','O','T',4,0};
 std::filesystem::path executable() {
 #if defined(_WIN32)
     std::wstring name(32768,L'\0');const auto size=GetModuleFileNameW(nullptr,name.data(),DWORD(name.size()));

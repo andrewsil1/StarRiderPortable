@@ -1,8 +1,11 @@
 #pragma once
 
 #include "rf_bundle.hpp"
+#include "state_archive.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 namespace sr::media {
@@ -74,6 +77,26 @@ public:
         if (window_) return unmapped;
         advance(now);
         return memory_[a & addr_mask];
+    }
+
+    void checkpoint(StateArchive& a, std::span<const ManchesterField> fields) {
+        auto slot=fields.size();
+        if(!a.loading && field_) {
+            const auto found=std::find_if(fields.begin(),fields.end(),
+                [this](const auto& field) {return &field==field_;});
+            if(found==fields.end())throw std::runtime_error("RF checkpoint field is outside the loaded disc");
+            slot=std::size_t(found-fields.begin());
+        }
+        unsigned lines=unsigned(clear_) | (unsigned(window_)<<1);
+        a(slot,memory_,origin_,next_,address_,lines);
+        if(!a.loading)return;
+        if(slot>fields.size() || address_>addr_mask || lines>3 || ((lines&1) && address_) ||
+           origin_<0 || origin_>std::numeric_limits<Tick>::max()-rf_store_tick_limit ||
+           next_>(slot<fields.size() ? fields[slot].length : receiver_sram_bytes))
+            throw std::runtime_error("Invalid RF receiver checkpoint");
+        field_=slot<fields.size() ? &fields[slot] : nullptr;
+        clear_=lines&1;
+        window_=lines&2;
     }
 
 private:

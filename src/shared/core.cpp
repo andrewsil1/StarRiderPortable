@@ -160,7 +160,7 @@ Pia6821 vgg_pia;
 bool trace_rf_pan = false;
 bool collect_rf_display = false;
 unsigned rf_display_pan_at_v0 = 0;
-RfScannedField rf_scanned;
+std::array<RfScannedField,3> rf_scans;
 unsigned rf_output_pan() {
     return (vgg_pia.pins(0) & 255) | (unsigned(vgg_pia.c2_pin(0)) << 8);
 }
@@ -546,7 +546,8 @@ VideoRequest presentation() {
 }
 
 } // namespace
-RfScannedField rf_scanned_field() { return rf_scanned; }
+RfScannedField rf_scanned_field() { return rf_scans.back(); }
+std::array<RfScannedField,3> rf_recent_scans() { return rf_scans; }
 void connect_sound(SoundBoard *board) {
     sync_sound();
     sound = board;
@@ -577,6 +578,7 @@ void load(const std::filesystem::path &assets,const std::filesystem::path &nvram
     overlay_scanout.reset();
     disc_data.clear();
     rf_disc.reset(); rf_ram={}; rf_have_field=false; rf_observer={}; rf_relocation={}; rf_ack_field=0;
+    rf_scans={};rf_display_pan_at_v0=0;
     master_scheduler.reset(); mame_cycle_pending=false;
     loaded_assets=assets;loaded_disc_identity={};
     vgg_pia.reset();
@@ -711,7 +713,8 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
             rf_pan_event('L', unsigned(cuadro));
             if (collect_rf_display) {
                 const auto relative = std::int64_t(cuadro) - rf_disc->first_picture;
-                rf_scanned={raster.fields(),cuadro,rf_display_pan_at_v0,
+                rf_scans[0]=rf_scans[1];rf_scans[1]=rf_scans[2];
+                rf_scans[2]={raster.fields(),cuadro,rf_display_pan_at_v0,
                     !(ram[0xcbd0]&2),!rf_relocation.completed_field &&
                     relative>=0 && std::uint64_t(relative)<rf_disc->video_index.size()};
             }
@@ -1115,7 +1118,6 @@ int program_counter() {
 }
 namespace {
 void checkpoint(StateArchive& a) {
-    if(rf_disc) throw std::logic_error("RF experiment does not restore legacy startup checkpoints");
     if(!main_mame || !sound || main_instruction_active || (!a.loading && (!field_cycle_budget || !dma_async)))
         throw std::runtime_error("Checkpoint requires idle production board owner");
     // CMOS belongs to the current launch, not the pre-CMOS startup checkpoint.
@@ -1127,7 +1129,14 @@ void checkpoint(StateArchive& a) {
       pending_sound_ticks,sound_tick_remainder,mame_field_reset,dma_remaining,dma_granted,dma_async,
       hardware_field,field_phase,field_cycles,field_audio_samples,field_audio_reservoir,sound_audio,
       pc,irq_act,firq_act,startup_nvram_accesses);
-    raster.checkpoint(a);disc_data.checkpoint(a);master_scheduler.checkpoint(a);
+    raster.checkpoint(a);
+    if(rf_disc) {
+        rf_ram.checkpoint(a,rf_disc->fields);
+        a(rf_have_field,rf_relocation.target,rf_relocation.completed_field,rf_ack_field,
+          rf_previous_vertical,rf_previous_control,rf_display_pan_at_v0);
+        for(auto& scan:rf_scans)a(scan.epoch,scan.picture,scan.pan,scan.expand,scan.valid);
+    } else disc_data.checkpoint(a);
+    master_scheduler.checkpoint(a);
     vgg_pia.checkpoint(a);main_mame->checkpoint(a);sound->checkpoint(a);
     SR_DIAGNOSTIC(a(field_instructions,dma_cycles,dma_count);)
 }
@@ -1141,7 +1150,22 @@ std::array<std::uint8_t,32> startup_identity() {
     // The supported ROM has not accessed CMOS at this milestone. Its normal
     // validation/settings initialization at F1B5/89B9/F1BB follows the cached
     // display delay. NVRAM is therefore a fresh launch input, not cache identity.
-    StateArchive a;a(brom,prom,sound->rom,loaded_disc_identity);disc_data.identity(a);master_scheduler.identity(a);
+    StateArchive a;bool indexed=rf_disc.has_value();
+    bool fast_ptm=std::getenv("SR_EXPERIMENT_FAST_PTM")!=nullptr;
+    a(brom,prom,sound->rom,indexed,fast_ptm);
+    if(rf_disc) {
+        // Seek and receiver state depend on the validated logical index and
+        // publication schedule. Decoded host pictures and PCM are reopened.
+        a(rf_disc->first_picture,rf_disc->video_index,rf_publish_at_v10,rf_defer_search_ack,
+          rf_pair_steps,rf_skip_redundant_receiver,collect_rf_display);
+        for(auto& field:rf_disc->fields) {
+            a(field.length,field.write_ticks);
+            if(field.length)a.bytes(field.bytes.data(),field.length);
+        }
+    } else {
+        a(loaded_disc_identity);disc_data.identity(a);
+    }
+    master_scheduler.identity(a);
     return sha256_bytes(a.take());
 }
 unsigned startup_persistent_accesses() {return startup_nvram_accesses;}
@@ -1203,12 +1227,13 @@ void load_rf_disc_data(const media::RfBundle& bundle) {
     if(bundle.video_index.empty() || bundle.fields.size()!=bundle.video_index.size()*2)
         throw std::invalid_argument("RF fields do not pair with indexed pictures");
     for (const auto& f : bundle.fields)
-        if (f.write_ticks.size()!=f.length) throw std::invalid_argument("RF field has no publication schedule");
+        if (f.length>f.bytes.size() || f.write_ticks.size()!=f.length)
+            throw std::invalid_argument("Invalid RF field publication schedule");
     rf_disc=bundle; rf_ram={}; rf_have_field=false;
     trace_rf_pan = std::getenv("SR_EXPERIMENT_RF_PAN_TRACE") != nullptr;
     collect_rf_display = std::getenv("SR_EXPERIMENT_RF_GPU") != nullptr;
     rf_display_pan_at_v0=0;
-    rf_scanned={};
+    rf_scans={};
     rf_publish_at_v10=std::getenv("SR_EXPERIMENT_RF_V10")!=nullptr;
     rf_defer_search_ack=std::getenv("SR_EXPERIMENT_RF_SEARCH_ACK")!=nullptr;
     rf_pair_steps=std::getenv("SR_EXPERIMENT_RF_PAIR_STEPS")!=nullptr;

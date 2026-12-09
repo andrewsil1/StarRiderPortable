@@ -42,6 +42,13 @@ against the **working directory**, not the config directory. Quote paths in your
 shell as usual. Repeated scalar values use the last value. Invalid config entries
 report filename and line. Final calibration is validated after CLI overrides.
 
+When you add a path setting, write the path after the `=`. For example,
+`assets = /path/to/game-data` points to the folder containing `roms/`, `frontal/`
+and `video/`. A line such as `assets =` is invalid. To leave a setting unset,
+omit the line or put `#` at the beginning. If you omit `assets`, provide the
+folder on the command line when you play. If you omit `nvram`, the emulator
+uses its default save location.
+
 See the commented [SDL template](../starrider.conf) and
 [Windows template](../starrider-windows.conf) for detailed values and examples.
 

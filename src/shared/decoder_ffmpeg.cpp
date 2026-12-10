@@ -3,11 +3,13 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libswresample/swresample.h>
@@ -15,6 +17,16 @@ extern "C" {
 }
 
 namespace sr::media {
+void write_ffmpeg_notice(std::ostream& output) {
+    output << "\nThis emulator uses shared libraries from the FFmpeg project (https://ffmpeg.org/).\n"
+           << "  libavcodec: " << avcodec_license() << '\n'
+           << "  libavformat: " << avformat_license() << '\n'
+           << "  libavutil: " << avutil_license() << '\n'
+           << "  libswresample: " << swresample_license() << '\n'
+           << "  libswscale: " << swscale_license() << '\n'
+           << "See THIRD-PARTY-NOTICES.md and the release notes for license texts and source.\n";
+}
+
 namespace {
 void check(int result, const char* operation) {
     if (result >= 0) return;

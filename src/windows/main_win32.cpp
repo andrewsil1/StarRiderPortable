@@ -10,6 +10,7 @@
 #include "startup_cache.hpp"
 #include "frame_waiter_win32.hpp"
 #include "media.hpp"
+#include "decoder_ffmpeg.hpp"
 #include "rf_presentation.hpp"
 #include "presenter_d3d11.hpp"
 #include "sound_board.hpp"
@@ -115,7 +116,11 @@ int wmain(int argc, wchar_t **argv) {
         if((runtime.rf_warmup && (runtime.rf_replay.empty() || !runtime.real_time_startup)) ||
            (!runtime.rf_metrics.empty() && !runtime.frames))
             throw std::invalid_argument("RF warmup requires replay and real-time startup; metrics require bounded --frames");
-        if(runtime.help) {std::cout<<sr::windows_host::usage();return 0;}
+        if(runtime.help) {
+            std::cout << sr::windows_host::usage();
+            sr::media::write_ffmpeg_notice(std::cout);
+            return 0;
+        }
         if(runtime.list_drivers) {std::cout<<"Video: Direct3D 11; audio: WASAPI shared quad (Windows speaker conversion); controls: Win32 keyboard/mouse + WinMM joystick\n";return 0;}
         if(runtime.list_devices) {sr::host::Win32Controls::list_devices();return 0;}
         if(runtime.test_inputs) {

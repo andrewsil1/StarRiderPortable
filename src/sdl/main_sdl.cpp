@@ -3,6 +3,7 @@
 // presentation stays on the host thread that owns its window.
 #include "sdl_host.hpp"
 #include "media.hpp"
+#include "decoder_ffmpeg.hpp"
 #include "rf_presentation.hpp"
 #include "sound_board.hpp"
 #include "timing.hpp"
@@ -57,7 +58,11 @@ int main(int argc,char** argv) {
         // Automated input and timing runs must not change the player's NVRAM.
         if(!options.no_save && (!options.rf_replay.empty() || !options.rf_record.empty() || !options.rf_metrics.empty()))
             throw std::invalid_argument("RF replay, recording and metrics require --no-save");
-        if(options.help) {std::cout<<usage();return 0;}
+        if(options.help) {
+            std::cout << usage();
+            sr::media::write_ffmpeg_notice(std::cout);
+            return 0;
+        }
         if(options.list_drivers) {list_drivers();return 0;}
         sr::WorkerPartition partition(options.worker_affinity && !options.test_inputs && !options.list_devices);
         if(!options.test_inputs && !options.list_devices) {

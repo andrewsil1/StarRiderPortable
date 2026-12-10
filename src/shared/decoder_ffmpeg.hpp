@@ -1,10 +1,13 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <iosfwd>
 #include <memory>
 #include <vector>
 
 namespace sr::media {
+void write_ffmpeg_notice(std::ostream& output);
+
 // Independent decoder instances: video worker and emulation/audio thread never
 // share libavformat/libavcodec state. All times are in 100 ns index units.
 class VideoDecoder {

@@ -83,6 +83,11 @@ and release it to enter attract mode. Exit normally to save the new settings.
 This remains a development emulator; original-board timing and physical
 sound/video equivalence are not established.
 
-Historical project inspiration: Joseba Epalza and SynaMax. The executable uses
-the MAME backend exclusively. MAME sources and adaptations retain their BSD
-license notices and attribution; see [third-party notices](THIRD-PARTY-NOTICES.md).
+Star Rider's original code and procedural bezel are licensed under the
+[GNU General Public License version 3](COPYING) (GPL-3.0-only). The incorporated
+MAME components retain their BSD-3-Clause terms. See the
+[third-party notices](THIRD-PARTY-NOTICES.md).
+
+The [binary release guide](docs/BINARY-DISTRIBUTION.md) covers Windows x64,
+Ubuntu 24.04 x64, and Pi 4 ARM64 running Batocera 43.1. Install the matching
+FFmpeg shared libraries separately. Ubuntu and Batocera also supply SDL2.

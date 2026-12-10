@@ -2,6 +2,11 @@ name: Release packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to rebuild as a draft. Leave empty for validation only.
+        type: string
+        required: false
   push:
     tags: ['v[0-9]*']
 
@@ -9,12 +14,43 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-packages-${{ github.ref }}
+  group: release-packages-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  windows-sdk:
+    name: Build Windows FFmpeg SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - name: Install the MinGW Win32-thread compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-mingw-w64-x86-64-win32 nasm
+      - name: Build and check the Windows SDK
+        env:
+          BUILD_JOBS: '2'
+        run: |
+          bash packaging/release/build-ffmpeg.sh windows-x64 "$RUNNER_TEMP/ffmpeg" \
+            --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --cc=x86_64-w64-mingw32-gcc-win32
+          sdk="$RUNNER_TEMP/ffmpeg/sdk"
+          x86_64-w64-mingw32-objdump -p "$sdk"/bin/*.dll | grep 'DLL Name:' | tee "$RUNNER_TEMP/sdk-imports.txt"
+          if grep -Eiq 'libwinpthread|libgcc_s|msys-2\.0|libzvbi' "$RUNNER_TEMP/sdk-imports.txt"; then exit 1; fi
+          tar -C "$sdk" -cf "$RUNNER_TEMP/windows-sdk.tar" bin include lib
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-sdk-windows
+          path: ${{ runner.temp }}/windows-sdk.tar
+          retention-days: 1
+          if-no-files-found: error
+
   package:
     name: ${{ matrix.target }}
+    needs: windows-sdk
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
@@ -34,6 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -42,19 +79,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ninja-build pkg-config libsdl2-dev nasm
-      - name: Install Windows FFmpeg build tools
+      - name: Download the Windows build SDK
         if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          msystem: MINGW64
-          install: curl make tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm
+          name: build-sdk-windows
+          path: ${{ runner.temp }}
       - name: Build Linux FFmpeg SDK
         if: runner.os == 'Linux'
         run: bash packaging/release/build-ffmpeg.sh "$TARGET" "$RUNNER_TEMP/ffmpeg"
-      - name: Build Windows FFmpeg SDK
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
-        run: bash packaging/release/build-ffmpeg.sh "$TARGET" "$(cygpath -u "$RUNNER_TEMP")/ffmpeg"
       - name: Build and test Linux executable
         if: runner.os == 'Linux'
         run: |
@@ -85,6 +118,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $sdk = "$env:RUNNER_TEMP/ffmpeg/sdk"
           $build = "$env:RUNNER_TEMP/build"
+          New-Item -ItemType Directory -Force $sdk | Out-Null
+          tar -xf "$env:RUNNER_TEMP/windows-sdk.tar" -C $sdk
           & ./packaging/release/windows-import-libraries.ps1 -Sdk $sdk
           cmake -S . -B $build -G 'Visual Studio 17 2022' -A x64 "-DFFMPEG_ROOT=$sdk" `
             -DSTARRIDER_ASSETS= -DSTARRIDER_INSTALL_ASSETS=
@@ -105,7 +140,7 @@ jobs:
 
   draft:
     name: Create draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.release_tag != ''
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -114,6 +149,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: package-*
@@ -122,24 +158,27 @@ jobs:
       - name: Attach binaries, corresponding source and checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z.-]*$ ]]; then exit 1; fi
+          source_commit=$(git rev-parse HEAD)
           git archive --format=tar.gz --prefix=starrider-source/ --output=dist/starrider-source.tar.gz HEAD
           assets=(starrider-windows-x64.zip starrider-linux-x64.tar.gz starrider-pi4-arm64.tar.gz starrider-source.tar.gz)
           (cd dist && sha256sum "${assets[@]}" > SHA256SUMS)
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
           Star Rider is distributed under GPL version 3. Install FFmpeg shared libraries separately.
 
-          See the [release guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/BINARY-DISTRIBUTION.md)
+          See the [release guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$source_commit/docs/BINARY-DISTRIBUTION.md)
           for the Windows x64, Ubuntu 24.04 x64 and Pi 4 Batocera 43.1 runtime requirements.
           The downloads include the corresponding Star Rider source and SHA-256 checksums.
           EOF
-          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
-              echo "Release $GITHUB_REF_NAME is already published" >&2
+              echo "Release $RELEASE_TAG is already published" >&2
               exit 1
             fi
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Star Rider $GITHUB_REF_NAME" \
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Star Rider $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]/#/dist/}" dist/SHA256SUMS
+          gh release upload "$RELEASE_TAG" --clobber "${assets[@]/#/dist/}" dist/SHA256SUMS

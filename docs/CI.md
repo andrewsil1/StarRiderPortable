@@ -34,8 +34,9 @@ their logs/annotations for runtime deprecation warnings.
 
 ## Asset isolation
 
-Both asset cache paths are explicitly empty. ROMs, laserdisc captures, MP4s,
-bezel artwork and player saves are neither downloaded nor required.
+Both asset cache paths are explicitly empty. The runners use repository test
+fixtures and build dependencies. Game ROMs, LaserDisc captures and player saves
+are supplied separately for local integration tests.
 The workflow does not upload artifacts, cache the workspace, package, install,
 publish releases or request repository write permissions. Keep game assets
 outside the repository as described in [the layout guide](DIRECTORY-LAYOUT.md).
@@ -51,6 +52,12 @@ omit the complete `sync_inputs` test, including its initial pure policy assertio
 `startup_policy` remains registered and checks policy without assets.
 `disc_data_publication` checks the indexed Manchester receiver’s pending writes
 and checkpoint restore without assets in both configurations.
+`synthetic_disc_decode` expands a repository fixture in a temporary directory
+and runs the production H.264 and AAC decoders. It checks seeking, the final
+picture, field chroma, stereo tones, and frame prefetch. Each source CI job
+runs it in a dedicated step that fails if CTest cannot find the test.
+Release-package jobs exercise the fixture through their regular CTest suite.
+The fixture ships in the source archive only. See the [fixture recipe](../tests/fixtures/README.md#synthetic-indexed-disc).
 
 ## Coverage and limits
 

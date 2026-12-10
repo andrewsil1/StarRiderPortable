@@ -77,10 +77,12 @@ jobs:
       - name: Build Debug diagnostics
         if: matrix.configuration == 'Debug'
         run: cmake --build build-ci --config Debug --target starrider_diagnostics --parallel 4
-      - name: Test Linux
+      - name: Decode the synthetic indexed disc
+        run: ctest --test-dir build-ci -C ${{ matrix.configuration }} -R '^synthetic_disc_decode$' --output-on-failure --no-tests=error --timeout 120
+      - name: Run remaining Linux tests
         if: runner.os == 'Linux'
-        run: ctest --test-dir build-ci -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --timeout 120
-      - name: Test Windows without physical GPU or audio endpoint
+        run: ctest --test-dir build-ci -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --timeout 120 -E '^synthetic_disc_decode$'
+      - name: Run remaining Windows tests without physical GPU or audio endpoint
         if: runner.os == 'Windows'
-        run: ctest --test-dir build-ci -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --timeout 120 -E '^(gpu_presentation|windows_shared_audio)$'
+        run: ctest --test-dir build-ci -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --timeout 120 -E '^(gpu_presentation|windows_shared_audio|synthetic_disc_decode)$'
       # Intentionally no cache, upload-artifact, release, install or game-data download.

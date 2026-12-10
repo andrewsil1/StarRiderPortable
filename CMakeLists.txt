@@ -296,6 +296,9 @@ add_test(NAME host_contracts COMMAND host_checks)
 add_executable(decoder_checks tests/decoder_checks.cpp)
 target_include_directories(decoder_checks PRIVATE src/shared)
 target_link_libraries(decoder_checks PRIVATE starrider_media)
+add_test(NAME synthetic_disc_decode COMMAND "${Python3_EXECUTABLE}"
+ "${CMAKE_CURRENT_SOURCE_DIR}/tests/synthetic_disc_checks.py"
+ "$<TARGET_FILE:decoder_checks>" "$<TARGET_FILE:video_prefetch_checks>")
 if(STARRIDER_ASSETS)
  add_test(NAME ffmpeg_decoder COMMAND decoder_checks "${STARRIDER_ASSETS}")
 endif()

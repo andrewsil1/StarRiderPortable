@@ -8,7 +8,11 @@ on:
         type: string
         required: false
   push:
+    branches: [main]
     tags: ['v[0-9]*']
+    paths:
+      - '.github/workflows/release-packages.yml'
+      - 'packaging/release/build-ffmpeg.sh'
 
 permissions:
   contents: read
@@ -27,11 +31,33 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
-      - name: Install the MinGW Win32-thread compiler
+      - name: Identify the Windows SDK toolchain
+        id: toolchain
+        shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y gcc-mingw-w64-x86-64-win32 nasm
+          packages=(gcc-mingw-w64-x86-64-win32 gcc-mingw-w64-x86-64-win32-runtime gcc-mingw-w64-base
+                    binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev mingw-w64-common nasm)
+          for package in "${packages[@]}"; do
+            version=$(LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
+            [[ -n "$version" && "$version" != '(none)' ]]
+            echo "$package=$version"
+          done > "$RUNNER_TEMP/sdk-packages.txt"
+          cat "$RUNNER_TEMP/sdk-packages.txt"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/sdk-packages.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore Windows FFmpeg SDK
+        id: sdk-cache
+        # A manual rebuild can check out an older recipe than the running workflow.
+        if: inputs.release_tag == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/windows-sdk.tar
+          key: ffmpeg-win64-ubuntu24-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('packaging/release/build-ffmpeg.sh', '.github/workflows/release-packages.yml') }}
+      - name: Install the MinGW Win32-thread compiler
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: xargs -a "$RUNNER_TEMP/sdk-packages.txt" sudo apt-get install --no-install-recommends -y
       - name: Build and check the Windows SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         env:
           BUILD_JOBS: '2'
         run: |
@@ -41,6 +67,12 @@ jobs:
           x86_64-w64-mingw32-objdump -p "$sdk"/bin/*.dll | grep 'DLL Name:' | tee "$RUNNER_TEMP/sdk-imports.txt"
           if grep -Eiq 'libwinpthread|libgcc_s|msys-2\.0|libzvbi' "$RUNNER_TEMP/sdk-imports.txt"; then exit 1; fi
           tar -C "$sdk" -cf "$RUNNER_TEMP/windows-sdk.tar" bin include lib
+      - name: Save Windows FFmpeg SDK for release tags
+        if: github.ref == 'refs/heads/main' && inputs.release_tag == '' && steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/windows-sdk.tar
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: build-sdk-windows

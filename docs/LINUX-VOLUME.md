@@ -15,7 +15,3 @@ are assigned. For example, add these to a Linux config for keyboard control:
 bind = volume-up=key:PageUp
 bind = volume-down=key:PageDown
 ```
-
-The supplied Batocera profile maps shifted P1 Green to volume up and shifted
-P1 Blue to volume down (primary I-PAC raw buttons 8 and 9). No additional
-software shift button is required. Adapt these bindings to your controller.

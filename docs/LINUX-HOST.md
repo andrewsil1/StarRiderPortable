@@ -239,9 +239,8 @@ for details and the distinction between host thresholds and original opto geomet
 Defaults retain arrow keys, Z turbo, 1/2 start, 3 coin, Q test, W advance,
 E reset, Escape quit, F1 bezel toggle. First-joystick axis 0 is absolute steering;
 its paired axis 1 controls throttle/brake; buttons 0, 2, 3 and 4 are turbo/start1/start2/coin. Explicit aliases are recommended
-for cabinets with multiple joystick interfaces. An existing programmed digital
-UltraStik map cannot provide its full analog resolution; selecting an axis does
-not reprogram the device's firmware map.
+for cabinets with multiple joystick interfaces. For analog steering, configure
+the joystick firmware to report continuous axis positions.
 
 NVRAM writes to `--nvram FILE`, otherwise `$XDG_STATE_HOME/starrider/NVRAM-modern.bin`
 or `$HOME/.local/state/starrider/NVRAM-modern.bin`. On first launch the supplied
@@ -263,18 +262,9 @@ under `/userdata/saves/starrider/`. Place the accompanying
 launcher explicitly selects that file and passes through CLI overrides.
 The Batocera installer registers a separate Star Rider system using `packaging/batocera/es_systems_starrider.cfg`, with the launcher and `gamelist.xml` under `/userdata/roms/starrider/`. See [installation](LINUX-INSTALL.md) for paths and supported options.
 
-The supplied example profile uses stable by-id paths for: P1
-UltraStik for absolute steering/combined drive, and both I-PAC gamepad interfaces.
-Turbo uses both green buttons (RetroArch B = primary hat left; R2 = primary
-button 1). Start 1/2 use primary buttons 7/6. Firmware
-shift + the other start emits coin on second-interface button 0. Firmware shift
-+ P2 red exits (primary button 3), + P2 blue toggles the ROM service switch
-(primary button 4), and + P2 green advances (primary button 5).
-
-These are **native firmware shifted outputs**, not a software button-6 modifier.
-The profile accepts the existing exit/Tab keyboard equivalents. Adapt the
-by-id device paths and native button assignments to your hardware; firmware
-shifted outputs are distinct from software hotkey modifiers.
+The sample uses the standard SDL keyboard and joystick controls. To choose a
+specific controller, run `--list-devices` and use its name, GUID or device
+path in your `joystick` setting.
 
 Compiled driver availability is not proof of functional graphics/audio/input on
 a particular board. Hardware gameplay performance, display timing and physical

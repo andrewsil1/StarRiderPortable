@@ -1,7 +1,6 @@
 #include "linux_options.hpp"
 #include "windows_options.hpp"
 #include <fstream>
-#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -102,14 +101,12 @@ int main(int argc,char** argv) {
             require(rejected,"Windows accepted a Linux-only pipeline option");
         }
         require(defaults.video_driver=="auto" && defaults.bindings.empty() && defaults.frames==0,"Commented template preserves defaults");
-        auto cabinet=parse_options({"--config",argv[2],"--test-inputs"});
-        require(cabinet.joysticks.size()==4 && cabinet.steering_axis=="stick:0" && cabinet.drive_axis=="stick:1","Cabinet device/axis profile");
-        const auto binding=[&](const std::string& action,const std::string& expression) {
-            return std::find(cabinet.bindings.begin(),cabinet.bindings.end(),std::pair{action,expression})!=cabinet.bindings.end();
-        };
-        require(binding("turbo","hat:panel:0:left") && binding("turbo","button:panel:1"),"Both cabinet green buttons");
-        require(binding("coin","button:panel2:0") && binding("start1","button:panel:7") && binding("start2","button:panel:6"),"Native cabinet coin/start inputs");
-        require(binding("quit","button:panel:3") && binding("test","button:panel:4") && binding("advance","button:panel:5"),"Native shifted exit/service/advance outputs");
+        auto batocera=parse_options({"--config",argv[2],"--test-inputs"});
+        require(batocera.joysticks.empty() && batocera.bindings.empty() &&
+                batocera.steering_axis==defaults.steering_axis && batocera.throttle_axis==defaults.throttle_axis &&
+                batocera.drive_axis==defaults.drive_axis,"Batocera sample uses standard controls");
+        require(batocera.fullscreen=="desktop" && batocera.video_driver=="wayland" &&
+                batocera.renderer=="opengles2","Batocera sample display settings");
         auto windows=sr::windows_host::parse_options({"--config",argv[3],"--test-inputs"});
         require(windows.runtime.steering_axis=="none" && windows.runtime.drive_axis=="none" && windows.runtime.bindings.empty(),"Windows commented template preserves keyboard defaults");
         require(windows.runtime.fullscreen=="desktop","Windows template defaults to borderless desktop fullscreen");

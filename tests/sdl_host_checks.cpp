@@ -1,7 +1,6 @@
 #include "sdl_host.hpp"
 #include "output_volume.hpp"
 #include <iostream>
-#include <cstdlib>
 #include <stdexcept>
 namespace {
 void require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
@@ -131,48 +130,22 @@ int main(int argc,char** argv) {
             }
             SDL_JoystickSetVirtualButton(joystick,0,0);SDL_JoystickSetVirtualButton(joystick,1,0);
             SDL_JoystickSetVirtualButton(joystick,4,0);SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_CENTERED);
-            // Exercise the shipped cabinet bindings against two independent virtual
-            // I-PAC interfaces; firmware produces these shifted outputs directly.
-            const int second_index=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_UNKNOWN,2,16,1);
-            require(second_index>=0,"Attach second cabinet interface");
-            auto* second=SDL_JoystickOpen(second_index);require(second,"Open second cabinet interface");
+            // The same button number on two controllers can drive different actions.
+            const int second_index=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_UNKNOWN,0,1,0);
+            require(second_index>=0,"Attach second virtual joystick");
+            auto* second=SDL_JoystickOpen(second_index);require(second,"Open second virtual joystick");
             {
-                const auto* config_override=std::getenv("STARRIDER_TEST_CONFIG");
-                auto cabinet_options=sr::linux_host::parse_options({"--config",config_override ? config_override : STARRIDER_TEST_CONFIG,
-                    "--test-inputs","--joystick","stick=index:"+std::to_string(index),
-                    "--joystick","panel=index:"+std::to_string(index),
-                    "--joystick","panel2=index:"+std::to_string(second_index)});
-                Controls cabinet(nullptr,cabinet_options);cabinet.pump();
-                SDL_JoystickSetVirtualButton(joystick,8,1);input=cabinet.sample();
-                require(cabinet.take_volume_change()==5 && !input.turbo && !input.start1 && !input.coin,"Cabinet shifted green volume only");
-                SDL_JoystickSetVirtualButton(joystick,8,0);cabinet.sample();
-                SDL_JoystickSetVirtualButton(joystick,9,1);input=cabinet.sample();
-                require(cabinet.take_volume_change()==-5 && !input.turbo && !input.start1 && !input.coin,"Cabinet shifted blue volume only");
-                SDL_JoystickSetVirtualButton(joystick,9,0);cabinet.sample();
-                SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_LEFT);input=cabinet.sample();
-                require(input.turbo && !input.coin,"Cabinet P1 green turbo");
-                SDL_JoystickSetVirtualHat(joystick,0,SDL_HAT_CENTERED);
-                SDL_JoystickSetVirtualButton(joystick,1,1);input=cabinet.sample();
-                require(input.turbo,"Cabinet P2 green turbo");
-                SDL_JoystickSetVirtualButton(joystick,1,0);
-                SDL_JoystickSetVirtualButton(second,0,1);input=cabinet.sample();
-                require(input.coin && !input.start1 && !input.start2,"Cabinet native shifted coin excludes starts");
+                auto two_devices=options;
+                two_devices.joysticks.emplace_back("aux","index:"+std::to_string(second_index));
+                two_devices.bindings={{"start1","button:wheel:0"},{"start2","button:aux:0"}};
+                Controls players(nullptr,two_devices);players.pump();
+                SDL_JoystickSetVirtualButton(joystick,0,1);input=players.sample();
+                require(input.start1 && !input.start2,"First joystick drives Start 1");
+                SDL_JoystickSetVirtualButton(second,0,1);input=players.sample();
+                require(input.start1 && input.start2,"Both joysticks can be held independently");
+                SDL_JoystickSetVirtualButton(joystick,0,0);input=players.sample();
+                require(!input.start1 && input.start2,"Releasing one joystick preserves the other");
                 SDL_JoystickSetVirtualButton(second,0,0);
-                SDL_JoystickSetVirtualButton(joystick,7,1);input=cabinet.sample();
-                require(input.start1 && !input.start2 && !input.coin,"Cabinet Start 1");
-                SDL_JoystickSetVirtualButton(joystick,7,0);
-                SDL_JoystickSetVirtualButton(joystick,6,1);input=cabinet.sample();
-                require(input.start2 && !input.start1 && !input.coin,"Cabinet Start 2");
-                SDL_JoystickSetVirtualButton(joystick,6,0);
-                SDL_JoystickSetVirtualButton(joystick,4,1);input=cabinet.sample();
-                require(input.test && !input.turbo && !input.start1,"Cabinet shifted service test");
-                SDL_JoystickSetVirtualButton(joystick,4,0);
-                SDL_JoystickSetVirtualButton(joystick,5,1);input=cabinet.sample();
-                require(input.advance && !input.test && !input.turbo,"Cabinet shifted service advance");
-                SDL_JoystickSetVirtualButton(joystick,5,0);
-                SDL_JoystickSetVirtualButton(joystick,3,1);cabinet.sample();
-                require(cabinet.quit_requested(),"Cabinet native shifted exit");
-                SDL_JoystickSetVirtualButton(joystick,3,0);
             }
             SDL_JoystickClose(second);SDL_JoystickDetachVirtual(second_index);
             auto combined_options=options;combined_options.throttle_axis="none";

@@ -32,7 +32,7 @@ Accuracy work targets major hardware simplifications by comparing the implementa
 
 ### Runtime and performance
 
-- **Configuration and controls:** commented Windows/SDL templates cover runtime options with command-line overrides. Keys, buttons, hats and chords can drive digital actions and axis ramps. The Batocera cabinet profile follows its native I-PAC shifted outputs for coin, exit and service controls.
+- **Configuration and controls:** commented Windows/SDL templates cover runtime options with command-line overrides. Keys, buttons, hats and chords can drive digital actions and axis ramps.
 - **Native C++20/CMake:** the CPU backend is generated from the vendored MAME sources.
 - **Shared field pipeline and pacing:** Windows and SDL use copied field state to overlap board execution with output preparation, and a common rational presentation-release clock. Native device waits remain in their adapters. Optimized builds use link-time optimization by default; CMake and the Windows build script retain an explicit toolchain-troubleshooting opt-out.
 - **Direct3D 11 presentation:** game graphics, decoded video and bezel are composed together and presented through DXGI with vsync. A graphics worker handles compositor waits through a bounded, timestamped image queue.

@@ -287,9 +287,6 @@ def main():
     install.add(config, content=default, preserve=True)
     launcher = "#!/bin/sh\nset -eu\n"
     launcher += f"mkdir -p {shlex.quote(str(state))} {shlex.quote(str(log.parent))}\n"
-    if profile == "batocera":
-        launcher += "hook=/userdata/system/scripts/picade-ultrastik-qbert.py\n"
-        launcher += f'if [ -x "$hook" ]; then "$hook" gameStart starrider starrider starrider {shlex.quote(str(roms / "Star Rider.sh"))}; fi\n'
     launcher += f"cd {shlex.quote(str(game))}\nexec {shlex.quote(str(game / 'starrider'))} --config {shlex.quote(str(config))} \"$@\" >> {shlex.quote(str(log))} 2>&1\n"
     install.add(roms / "Star Rider.sh", content=launcher.encode(), mode=0o755)
     package = source / "packaging/batocera"

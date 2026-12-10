@@ -76,8 +76,7 @@ have been claimed here. The original ROM still applies its own interpretation
 of these states.
 
 In the SDL host, steering defaults to axis 0 of SDL's first joystick and combined throttle/brake
-to its paired axis 1. Select aliases explicitly on multi-device cabinets such as
-the Picade. Keyboard arrows retain
+to its paired axis 1. Select aliases explicitly on multi-device cabinets. Keyboard arrows retain
 the existing ramps and override the corresponding absolute axis while held.
 Explicit `--bind ...=axis:...:neg|pos` bindings remain digital threshold bindings.
 Focus loss or disconnection neutralizes an active absolute steering device to

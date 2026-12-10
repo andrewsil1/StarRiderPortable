@@ -239,9 +239,9 @@ Edit the installed `starrider.conf`:
 
 The frontend installer supplies deployment asset/save paths and fullscreen.
 On updates, new defaults appear in `starrider.conf.dist`; your active file is
-preserved. Map your actual devices using the reference below. The checked-in
-[Picade profile](packaging/batocera/starrider.conf) is specific to that cabinet's
-hardware and firmware programming.
+preserved. The [Batocera sample](packaging/batocera/starrider.conf) uses the
+standard keyboard and first-joystick controls. To customize them, run
+`--list-devices` and use the control mapping reference below.
 
 Keep `video-driver = auto` initially. Use `wayland`/`x11` within that session;
 `kmsdrm` needs direct DRM access with no compositor owning the display.

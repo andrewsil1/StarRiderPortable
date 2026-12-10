@@ -6,12 +6,12 @@ implementation assistance from OpenAI Codex. It depicts a dark molded-plastic
 frame with four geometrically symmetric openings. It is a contemporary design,
 not a reproduction or claim of authentic original cabinet artwork.
 
-The image is constructed entirely by [the supplied generator](../tools/generate_bezel.py):
-analytic rounded rectangles, diffuse shading, edge rolls and seeded isotropic
-grain. The generator reads no reference images, photographs, textures, fonts,
-game graphics, ROMs or media. Opening sizes are numerical layout choices fitted
-to the emulator's displayed regions; no earlier bezel contours were traced or
-sampled. No third-party artwork is incorporated.
+The source archive includes the generator at `tools/generate_bezel.py`. It
+constructs the image using analytic rounded rectangles, diffuse shading,
+edge rolls and seeded isotropic grain. The generator reads no reference images,
+photographs, textures, fonts, game graphics, ROMs or media. Opening sizes are
+numerical layout choices fitted to the emulator's displayed regions. No earlier
+bezel contours were traced or sampled. No third-party artwork is incorporated.
 
 The image contains only generated frame colors and exact RGB `(255,0,255)`
 transparent-key pixels. It is a 1440x1080, uncompressed 24-bit BMP.

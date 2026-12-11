@@ -70,7 +70,7 @@ float4 layered(Vertex v) : SV_TARGET {
 float4 rf_display(Vertex v) : SV_TARGET {
     float2 position=v.position.xy-geometry.zw;
     float4 frame=options.x>0.5 ? 0 : bezel.Load(int3(int2(position),0));
-    if(options.w>0.5 && options.x<0.5) {
+    if(options.x<0.5) {
         // Shape one continuous opening. Its shoulders narrow at the top
         // and turn down into the original vertical edges with no flat ledge.
         float2 logical=position*float2(640.0,480.0)/geometry.xy;
@@ -213,7 +213,6 @@ struct Renderer {
         }
     };
     std::array<RfTexture,2> rf_textures;
-    const bool curved_bezel=std::getenv("SR_EXPERIMENT_RF_BEZEL_ARC")!=nullptr;
     SR_DIAGNOSTIC(ID3D11Query *probe_begin=nullptr,*probe_end=nullptr;)
     sr::BezelCache bezel_cache;
     std::uint64_t uploaded_bezel_revision=0;
@@ -289,7 +288,7 @@ struct Renderer {
                 uploaded_bezel_revision=bezel_cache.revision();
             }
             float constants[24]={float(area.width),float(area.height),float(area.x),float(area.y),
-                                      layers->hide_bezel || !have_bezel?1.f:0.f,0,0,curved_bezel && rf?1.f:0.f};
+                                      layers->hide_bezel || !have_bezel?1.f:0.f,0,0,0};
             if(rf) {
                 for(unsigned i=0;i<2;++i) {
                     const auto& f=layers->rf_pair->field[i];

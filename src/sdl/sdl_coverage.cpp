@@ -3,7 +3,6 @@
 #define GL_GLEXT_PROTOTYPES
 #include <SDL_opengl.h>
 #include <array>
-#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -26,11 +25,10 @@ struct GpuCoverage::Impl {
     std::array<GLuint,6> textures{};
     std::array<bool,6> allocated{};
     std::array<unsigned,6> texture_width{},texture_height{};
-    GLint geometry=-1,scale=-1,hide=-1,bezel_arc=-1;
+    GLint geometry=-1,scale=-1,hide=-1;
     GLint video_params=-1, rf_params=-1, rf_enable=-1, rf_glow=-1;
     std::shared_ptr<const std::vector<std::uint32_t>> uploaded_disc, uploaded_second_disc;
     bool desktop;
-    const bool curved_bezel=std::getenv("SR_EXPERIMENT_RF_BEZEL_ARC")!=nullptr;
     bool bgra=false;
     std::vector<std::uint32_t> overlay,rgba;
     BezelCache bezel_cache;
@@ -115,12 +113,11 @@ vec3 fade_field(vec3 rgb,float gain) {
     return mix(linear*12.92,1.055*pow(linear,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),linear));
 }
 uniform int hide_bezel;
-uniform int bezel_arc;
 void main() {
     vec2 position=vec2(gl_FragCoord.x-geometry.z,geometry.y-(gl_FragCoord.y-geometry.w));
     vec2 source=(floor(position*vec2(640.0,480.0)/geometry.xy)+0.5)/vec2(640.0,480.0);
     vec4 frame=hide_bezel==0?texture2D(bezel_image,position/geometry.xy):vec4(0.0);
-    if(bezel_arc!=0 && hide_bezel==0) {
+    if(video_params.w>0.5 && hide_bezel==0) {
         // Shape one continuous opening. Its shoulders narrow at the top
         // and turn down into the original vertical edges with no flat ledge.
         vec2 logical=position*vec2(640.0,480.0)/geometry.xy;
@@ -202,7 +199,6 @@ void main() {
         Uniform1i(GetUniformLocation(program,"rf_second_disc"),5);
         rf_glow=GetUniformLocation(program,"rf_glow");
         geometry=GetUniformLocation(program,"geometry");scale=GetUniformLocation(program,"coverage_scale");hide=GetUniformLocation(program,"hide_bezel");
-        bezel_arc=GetUniformLocation(program,"bezel_arc");
         GenTextures(6,textures.data());GenBuffers(1,&buffer);BindBuffer(GL_ARRAY_BUFFER,buffer);
         constexpr float vertices[]={-1,-1,1,-1,-1,1,1,1};BufferData(GL_ARRAY_BUFFER,sizeof(vertices),vertices,GL_STATIC_DRAW);
     }
@@ -283,7 +279,6 @@ void main() {
         Uniform4f(scale,overlay_width/area.width,overlay_height/area.height,
             area.width/overlay_width,area.height/overlay_height);
         Uniform1i(hide,layers.hide_bezel || !have_bezel);
-        Uniform1i(bezel_arc,rf && curved_bezel);
         Uniform4f(video_params,0,0,sample_disc?3.f:0.f,rf?1.f:0.f);
         if(rf){
             const auto &a=rf->field[0], &b=rf->field[1];

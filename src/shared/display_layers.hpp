@@ -65,15 +65,24 @@ public:
                 for(unsigned x=0;x<width;++x) {
                     const int raster_x=(2*x+1)*624/(2*width);
                     const bool mirror=panel_row && raster_x>=184 && raster_x<436;
-                    const int column=60+raster_x-(mirror?12:0);
-                    const int sx=expand ? 9*column+8236-18*int(field.pan) : 18*column-796;
-                    const auto disc=source && field.video_enabled && sx>=0 && sx<16*media::RfBundle::width ?
-                        (*source)[source_row*media::RfBundle::width+sx/16] : 0u;
+                    const float column=(float(x)+0.5f)*624.f/float(width)-0.5f+(mirror?48.f:60.f);
+                    const float sx=expand ? column*0.5625f+514.75f-1.125f*field.pan : column*1.125f-49.75f;
+                    constexpr int last=media::RfBundle::width-1;
+                    std::uint32_t left=0,right=0;
+                    float fraction=0;
+                    if(source && field.video_enabled && sx>=0 && sx<last+1) {
+                        const float sample=std::clamp(sx-0.5f,0.f,float(last));
+                        const int first=int(sample);
+                        const auto* row=source->data()+source_row*media::RfBundle::width;
+                        left=row[first];right=row[std::min(first+1,last)];
+                        fraction=sample-float(first);
+                    }
                     const auto over=ink[overlay_row*320+6+raster_x/2];
                     const unsigned opacity=over>>24;
                     auto pixel=0xff000000u;
                     for(unsigned shift:{0u,8u,16u}) {
-                        const float value=float((disc>>shift)&255u)/255.f;
+                        const float a=float((left>>shift)&255u),b=float((right>>shift)&255u);
+                        const float value=(a+fraction*(b-a))/255.f;
                         float faded=value;
                         if(gain<1.f) {
                             const float linear=(value<=.04045f ? value/12.92f : std::pow((value+.055f)/1.055f,2.4f))*gain;

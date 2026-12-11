@@ -176,14 +176,15 @@ void main() {
             const float road_end_line = 362.0;
             const float expanded_line_offset = 10.0, bypass_line_offset = 12.0;
             bool expand=n.y<road_end_line && (a?rf_pan.z:rf_pan.w)>0.5;
-            float sx=expand ? n.x*road_expanded_scale+expanded_source_origin-(a?rf_pan.x:rf_pan.y)*pan_to_source_pixels
-                            : n.x*road_bypass_scale-bypass_origin_correction;
+            float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0);
+            float sx=expand ? column*road_expanded_scale+expanded_source_origin-(a?rf_pan.x:rf_pan.y)*pan_to_source_pixels
+                            : column*road_bypass_scale-bypass_origin_correction;
             float sy=n.y+(expand?expanded_line_offset:bypass_line_offset);
             // Read at the center of the matching line; never interpolate
             // between fields with different capture times.
             const vec2 captured_size = vec2(720.0,524.0);
             if(sx>=0.0 && sx<captured_size.x) {
-                vec2 disc_uv=(vec2(floor(sx),sy)+0.5)/captured_size;
+                vec2 disc_uv=vec2(sx,sy+0.5)/captured_size;
                 background=(a?rf_glow.z:rf_glow.w)>0.5?texture2D(rf_second_disc,disc_uv):texture2D(disc_image,disc_uv);
                 float gain=a?rf_glow.x:rf_glow.y;
                 if(gain<1.0)background.rgb=fade_field(background.rgb,gain);
@@ -216,10 +217,8 @@ void main() {
         }
         const GLenum format=bgra?GL_BGRA:GL_RGBA;
         if(!allocated[slot] || texture_width[slot]!=width || texture_height[slot]!=height) {
-            // Registered RF uses a discrete source grid. Nearest prevents
-            // normalized-coordinate roundoff from leaking a neighboring RGB
-            // value, especially between two different field scan times.
-            const auto sampling=slot==1?GL_LINEAR:GL_NEAREST;
+            // The disc shader samples at row centers for horizontal filtering only.
+            const auto sampling=(slot==1 || slot==3 || slot==5)?GL_LINEAR:GL_NEAREST;
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,sampling);
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,sampling);
             TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);

@@ -132,11 +132,15 @@ float4 rf_display(Vertex v) : SV_TARGET {
         static const int road_end_line = 362, captured_width = 720;
         static const int expanded_line_offset = 10, bypass_line_offset = 12;
         bool expand=n.y<road_end_line && rf_pan[parity+2]>0.5;
-        float x=expand ? n.x*road_expanded_scale+expanded_source_origin-rf_pan[parity]*pan_to_source_pixels
-                       : n.x*road_bypass_scale-bypass_origin_correction;
+        // Keep the registered scanout centers, but follow the display pixel
+        // continuously across a line. Each field still owns its exact row.
+        float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0);
+        float x=expand ? column*road_expanded_scale+expanded_source_origin-rf_pan[parity]*pan_to_source_pixels
+                       : column*road_bypass_scale-bypass_origin_correction;
         if(x>=0 && x<captured_width) {
-            int3 address=int3(int(floor(x)),n.y+(expand?expanded_line_offset:bypass_line_offset),0);
-            background=(parity==0?disc.Load(address):rf_other.Load(address)).rgb;
+            float row=n.y+(expand?expanded_line_offset:bypass_line_offset);
+            float2 uv=float2(x,row+0.5)/float2(captured_width,524);
+            background=(parity==0?disc.SampleLevel(coverage,uv,0):rf_other.SampleLevel(coverage,uv,0)).rgb;
             float gain=rf_gain[parity];
             if(gain<1) {
                 float3 linear_rgb=lerp(background/12.92,pow((background+0.055)/1.055,2.4),
@@ -486,7 +490,24 @@ void Renderer::verify_pixels() {
         auto expected_pixels=pixels;
         std::unique_ptr<sr::DisplayLayers> layers;
         unsigned image_width=640,image_height=480;
-        if(w>=1024 || w==853) {
+        if(w==800) {
+            // Unequal field colors reveal vertical bleed. Alternating columns
+            // exercise horizontal interpolation in the expanded and bypass regions.
+            layers=std::make_unique<sr::DisplayLayers>();
+            layers->hide_bezel=true;
+            layers->rf_rolling=true;
+            layers->rf_pair.emplace();
+            for(unsigned parity=0;parity<2;++parity) {
+                auto picture=std::make_shared<std::vector<std::uint32_t>>(720*524);
+                for(unsigned y=0;y<524;++y)for(unsigned x=0;x<720;++x)
+                    (*picture)[y*720+x]=0xff000000u | ((x&1)?0xff:0)
+                        | ((y&1)?0xff00:0) | (parity?0xff0000:0);
+                layers->rf_rolling_sources[parity]=picture;
+                layers->rf_pair->field[parity]={parity?510u:5u,true,true};
+            }
+            image_width=area.width;image_height=area.height;
+            compositor.compose(*layers,image_width,image_height,expected_pixels);
+        } else if(w>=1024 || w==853) {
             std::array<std::uint8_t,40960> bytes{};
             std::array<std::uint32_t,16> palette{};palette[1]=0xffff0000u;
             sr::detail::OverlayScanout scan;

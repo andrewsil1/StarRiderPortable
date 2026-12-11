@@ -122,8 +122,8 @@ struct VideoDecoder::Impl {
         // chroma grid shared by adjacent raster lines. Process each field
         // separately and weave the converted lines into the original raster.
         const bool rf_fields=width==720 && height==524;
-        if(rf_fields && f->format!=AV_PIX_FMT_YUV420P)
-            throw std::runtime_error("RF profile requires woven planar 4:2:0");
+        if(rf_fields && f->format!=AV_PIX_FMT_YUV420P && f->format!=AV_PIX_FMT_YUV422P)
+            throw std::runtime_error("RF profile requires woven planar 4:2:0 or 4:2:2");
         const int rows=rf_fields ? f->height/2 : f->height;
         scale=sws_getCachedContext(scale,f->width,rows,AVPixelFormat(f->format),f->width,rows,
                                   AV_PIX_FMT_BGRA,SWS_BILINEAR,nullptr,nullptr,nullptr);

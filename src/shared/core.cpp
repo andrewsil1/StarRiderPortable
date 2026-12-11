@@ -81,13 +81,8 @@ RasterClock raster;
 MasterScheduler master_scheduler;
 std::optional<media::RfBundle> rf_disc;
 media::RfManchesterRam rf_ram;
-bool rf_have_field = false;
 struct RfRelocation { int target=0; std::uint64_t completed_field=0; };
 RfRelocation rf_relocation;
-bool rf_publish_at_v10 = false;
-bool rf_defer_search_ack = false;
-bool rf_pair_steps = false;
-bool rf_skip_redundant_receiver = false;
 std::uint64_t rf_ack_field = 0;
 int rf_previous_vertical = -1;
 int rf_previous_control = -1;
@@ -125,7 +120,6 @@ void rf_new_field() {
         rf_ram.begin_field(rf_disc->fields[2*std::size_t(relative)+parity], rf_time());
     else
         rf_ram.cut(rf_time());
-    rf_have_field=true;
 }
 std::filesystem::path loaded_assets;
 bool mame_cycle_pending=false, pending_irq=false, pending_firq=false;
@@ -304,14 +298,12 @@ void command(int value) {
                 rf_advance();
                 rf_ram.cut(rf_time());
                 rf_relocation = {tempframe,raster.fields()+fields};
-                if (rf_defer_search_ack) {
-                    // The player interface (PIF) can acknowledge after the
-                    // picture is available. The remaining waits come from
-                    // reference traces, not from a simulation of the servo.
-                    const auto verification_fields = fields==short_search_fields
-                        ? short_verify_fields : long_verify_fields;
-                    rf_ack_field = rf_relocation.completed_field + verification_fields;
-                }
+                // The game starts verifying the destination when the player
+                // acknowledges SEARCH. Hold the acknowledgement past picture
+                // acquisition by the interval observed for each reference seek.
+                const auto verification_fields = fields==short_search_fields
+                    ? short_verify_fields : long_verify_fields;
+                rf_ack_field = rf_relocation.completed_field + verification_fields;
                 if (rf_observer) rf_observer('H', rf_time(), tempframe, fields, raster.fields()&1);
             } else {
                 cuadro = tempframe;
@@ -521,7 +513,7 @@ VideoRequest presentation() {
     // stays pending until A; the next command can still replace it. An
     // absolute SEARCH completion retains its own acquisition phase.
     const bool consume=moving &&
-        (!rf_pair_steps || !rf_disc || synthetic_seek_step || !(raster.fields() & 1));
+        (!rf_disc || synthetic_seek_step || !(raster.fields() & 1));
     result.step=consume && !synthetic_seek_step?play:0;
     if(consume) {
         SR_DIAGNOSTIC(if(timing_observer) timing_observer("consume",pc,0xa136,play,vertical);)
@@ -565,7 +557,7 @@ void load(const std::filesystem::path &assets,const std::filesystem::path &nvram
     field_irq_raised = false;
     raster.reset();
     overlay_scanout.reset();
-    rf_disc.reset(); rf_ram={}; rf_have_field=false; rf_observer={}; rf_relocation={}; rf_ack_field=0;
+    rf_disc.reset(); rf_ram={}; rf_observer={}; rf_relocation={}; rf_ack_field=0;
     rf_scans={};rf_display_pan_at_v0=0;
     master_scheduler.reset(); mame_cycle_pending=false;
     loaded_assets=assets;
@@ -679,16 +671,13 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
             || (!field && vertical == receiver_extra_window_count_a);
         const bool clear = media::RfManchesterRam::counter_clear(unsigned(vertical), field);
         const int control=unsigned(field)|(unsigned(window)<<1)|(unsigned(clear)<<2);
-        if (!rf_skip_redundant_receiver)
-            rf_ram.board_control(rf_time(),unsigned(vertical),field,window);
-        else if (control!=rf_previous_control)
+        // rf_advance() serviced writes due on this tick under the old pin
+        // levels. Apply transitions afterwards; held levels need no update.
+        if (control!=rf_previous_control)
             rf_ram.set_lines_after_advance(clear,window);
         if (rf_observer && (control!=rf_previous_control || vertical!=rf_previous_vertical)
             && (control!=rf_previous_control || vertical<=12))
             rf_observer('G', rf_time(), vertical, control, unsigned(raster.fields()&1));
-        // On the reference trace, disc delivery is close to V10, not the
-        // host's end-of-field callback. Wait for the board to finish clearing
-        // the address counter; the packet still uses its own measured offsets.
         if (vertical==expander_pan_latch_count && vertical!=rf_previous_vertical) {
             // The final V0 before our source handoff comes before the usual
             // ROM pan writes. This is a field-level presentation approximation,
@@ -696,7 +685,10 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
             if(collect_rf_display) rf_display_pan_at_v0=rf_output_pan();
             rf_pan_event('K', unsigned(cuadro));
         }
-        if (rf_publish_at_v10 && vertical==receiver_source_handoff_count && vertical!=rf_previous_vertical) {
+        // Use the V10 edge to approximate the observed disc handoff. This
+        // lets the receiver clear its address counter before the header
+        // arrives. Packet writes retain their offsets from the handoff.
+        if (vertical==receiver_source_handoff_count && vertical!=rf_previous_vertical) {
             rf_new_field();
             rf_pan_event('L', unsigned(cuadro));
             if (collect_rf_display) {
@@ -731,7 +723,6 @@ void advance_mame_time(unsigned ticks, bool e_edge) {
 VideoRequest tick(const Input &controls) {
     if (field_timing) {
         input(controls);
-        if (rf_disc && !rf_publish_at_v10 && !rf_have_field) rf_new_field();
         // Retain the CPU's non-reentrancy guard across this scheduler interval.
         // All CPU edge grants and peripheral/bus ordering below stay unchanged;
         // only repeated guard and bus-binding checks leave the dispatch hot path.
@@ -824,9 +815,7 @@ VideoRequest tick(const Input &controls) {
                                                field_audio_reservoir.begin() + count);
                     field_audio_samples = target;
                 }
-                auto result=presentation();
-                if (rf_disc && !rf_publish_at_v10) rf_new_field();
-                return result;
+                return presentation();
             }
             if (!field_cycle_budget) vertical = 255 - int(field_phase * 256 / period);
         }
@@ -1117,7 +1106,7 @@ void checkpoint(StateArchive& a) {
     raster.checkpoint(a);
     if(rf_disc) {
         rf_ram.checkpoint(a,rf_disc->fields);
-        a(rf_have_field,rf_relocation.target,rf_relocation.completed_field,rf_ack_field,
+        a(rf_relocation.target,rf_relocation.completed_field,rf_ack_field,
           rf_previous_vertical,rf_previous_control,rf_display_pan_at_v0);
         for(auto& scan:rf_scans)a(scan.epoch,scan.picture,scan.pan,scan.expand,scan.valid);
     }
@@ -1141,8 +1130,7 @@ std::array<std::uint8_t,32> startup_identity() {
     if(rf_disc) {
         // Seek and receiver state depend on the validated logical index and
         // publication schedule. Decoded host pictures and PCM are reopened.
-        a(rf_disc->first_picture,rf_disc->video_index,rf_publish_at_v10,rf_defer_search_ack,
-          rf_pair_steps,rf_skip_redundant_receiver,collect_rf_display);
+        a(rf_disc->first_picture,rf_disc->video_index,collect_rf_display);
         for(auto& field:rf_disc->fields) {
             a(field.length,field.write_ticks);
             if(field.length)a.bytes(field.bytes.data(),field.length);
@@ -1206,19 +1194,11 @@ void load_rf_disc_data(const media::RfBundle& bundle) {
     for (const auto& f : bundle.fields)
         if (f.length>f.bytes.size() || f.write_ticks.size()!=f.length)
             throw std::invalid_argument("Invalid RF field publication schedule");
-    rf_disc=bundle; rf_ram={}; rf_have_field=false;
+    rf_disc=bundle; rf_ram={};
     trace_rf_pan = std::getenv("SR_EXPERIMENT_RF_PAN_TRACE") != nullptr;
     collect_rf_display = true;
     rf_display_pan_at_v0=0;
     rf_scans={};
-    const auto enabled=[](const char* option) {
-        const auto* value=std::getenv(option);
-        return !value || std::string_view(value)!="0";
-    };
-    rf_publish_at_v10=enabled("SR_EXPERIMENT_RF_V10");
-    rf_defer_search_ack=enabled("SR_EXPERIMENT_RF_SEARCH_ACK");
-    rf_pair_steps=enabled("SR_EXPERIMENT_RF_PAIR_STEPS");
-    rf_skip_redundant_receiver=enabled("SR_EXPERIMENT_RF_FAST_RECEIVER");
     rf_previous_vertical=rf_previous_control=-1;
 }
 void observe_rf_disc(RfTrace observer) { rf_observer=std::move(observer); }

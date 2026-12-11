@@ -34,6 +34,9 @@ See the [asset checklist](GETTING-STARTED.md#asset-checklist) and
 
 ## 3. Build and launch
 
+All hosts start in desktop fullscreen at the current display resolution. Use
+`--fullscreen off` or set `fullscreen = off` in your config for a window.
+
 Use your actual asset directory and dependency paths.
 
 **Windows (PowerShell):**

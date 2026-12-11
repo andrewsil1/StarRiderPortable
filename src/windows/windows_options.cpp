@@ -46,7 +46,6 @@ Options parse_options(const std::vector<std::string>& args) {
     partition(layers.config,common.config,presentation_check,true,&common.origins,&layers.origins);
     partition(layers.cli,common.cli,presentation_check,false);
     linux_host::Options defaults;
-    defaults.fullscreen="desktop";
     // Preserve the Windows host's keyboard-only defaults. Controllers are opt-in.
     defaults.steering_axis="none";defaults.drive_axis="none";
     defaults.joysticks.emplace_back("default","none");

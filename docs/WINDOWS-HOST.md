@@ -13,7 +13,7 @@ its backend-specific options separately.
 Windows starts in borderless fullscreen on the window's monitor by default, using the current desktop resolution. The centered view retains a 4:3 aspect ratio, with black side bars on wider displays (or top/bottom bars on narrower displays). Set `fullscreen = off` in the configuration or pass `--fullscreen off` for a resizable window; its default client size is 640x480. The disc/bezel calibration remains 640x480. D3D11 samples
 the separate native overlay directly into the current centered 4:3 viewport
 using fractional coverage, with black borders in other client shapes.
-This fullscreen default and Alt+Enter behavior are Windows-only; they are not implemented in the SDL/Linux host. Alt+Enter toggles borderless fullscreen and the resizable window, restoring its previous size and position. Holding the shortcut does not repeatedly toggle. Window resizing updates coverage at draw time. Legacy 640x520 bezel artwork
+On Windows, Alt+Enter toggles borderless fullscreen and the resizable window, restoring its previous size and position. Holding the shortcut does not repeatedly toggle. Window resizing updates coverage at draw time. Legacy 640x520 bezel artwork
 is converted once when loaded. Optional `frontal/frontal-hd.bmp` takes precedence
 over `frontal.bmp`; the presentation worker caches its scaled pixels and GPU
 texture until the fitted viewport size or artwork changes. See

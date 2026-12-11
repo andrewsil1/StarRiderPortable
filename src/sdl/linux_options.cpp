@@ -311,7 +311,7 @@ Display (SDL):
   --renderer auto|opengles2|opengl|software|...  SDL renderer
   --display INDEX             SDL display index from --list-devices
   --drm-device INDEX          KMS/DRM card index (without an active compositor)
-  --fullscreen off|desktop|exclusive  (default off)
+  --fullscreen off|desktop|exclusive  (default desktop)
   --size WIDTHxHEIGHT         Window size, or exclusive fullscreen mode
   --vsync on|off              Default on; emulation keeps 60000/1001 Hz cadence
   --scale nearest|linear      Default nearest; preserve 4:3 display aspect ratio

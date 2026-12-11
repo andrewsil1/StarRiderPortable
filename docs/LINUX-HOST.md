@@ -26,7 +26,7 @@ bash tools/build_linux.sh --assets /path/to/assets
 ctest --test-dir build-linux-native -C Release --output-on-failure
 build-linux-native/starrider --list-drivers
 build-linux-native/starrider --list-devices
-build-linux-native/starrider /path/to/assets --video-driver wayland --fullscreen desktop
+build-linux-native/starrider /path/to/assets --video-driver wayland
 ```
 
 The target needs Python 3 to run the helper. It refuses package plans that change

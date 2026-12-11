@@ -97,7 +97,7 @@ host accepts the same command-line options after `ASSETS FIELDS [RF_REPLAY]`.
 | Option | Host | Meaning / default |
 | --- | --- | --- |
 | `--size WIDTHxHEIGHT` | Both | Client size; lowercase x, each dimension 64..16384. Default 640x480. SDL exclusive mode also uses this size. |
-| `--fullscreen off\|desktop\|exclusive` | Both | SDL default off; Windows default desktop and rejects exclusive. Desktop uses the desktop resolution, preserving centered 4:3. |
+| `--fullscreen off\|desktop\|exclusive` | Both | Default desktop on both hosts. Exclusive mode is available on SDL. Desktop uses the desktop resolution, preserving centered 4:3. |
 | `--no-bezel` | Both | Initially hide bezel; default off. F1 toggles at runtime. |
 | `--video-driver NAME` | SDL | Default auto preserves SDL environment. Examples wayland, x11, kmsdrm. none is only for list-devices/test-inputs. |
 | `--renderer NAME` | SDL | Default auto; examples opengles2, opengl, software. Availability depends on SDL/build. |

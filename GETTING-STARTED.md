@@ -1,373 +1,19 @@
 # Getting started
 
-Run commands from the cloned repository root: the directory containing
-`CMakeLists.txt`, `tools/`, and this file.
-Build **Release** for normal play. The build uses the vendored MAME CPU backend.
-
-- [Windows](#windows)
-- [Non-SBC fully featured Linux](#non-sbc-fully-featured-linux)
-- [SBC / Raspberry Pi Linux](#sbc--raspberry-pi-linux)
-- [EmulationStation integration](#emulationstation-integration)
-- [Control mapping reference](#control-mapping-reference)
-- [Development tools](#development-tools)
-
-The standalone build scripts default to up to four parallel jobs, limited by the available logical processors. Use `-Jobs N` on Windows or `--jobs N` on Linux and Batocera to set the limit explicitly.
-
-## Windows
-
-### 1. Acquire and place assets
-
-Obtain your own Star Rider ROMs and a complete verified standalone playback
-bundle. Neither is included in the clone. Copy the supplied original
-`artwork/frontal-hd.bmp` into the asset directory's `frontal/` folder.
-Windows builds and Linux installation supply this default if no HD bezel is
-already present. See [artwork provenance](artwork/PROVENANCE.md) and the
-[asset checklist](#asset-checklist).
-
-Use an external directory such as `C:/games/starrider-assets`. Put the indexed
-MP4 wherever you keep your media and pass its path with `--rf-media`. The MP4 already contains the field data. See the
-[indexed launch instructions](README.md#indexed-laserdisc-media).
-
-
-
-### 2. Compile and install
-
-Install Python 3.11 or newer and Visual Studio **Build Tools** with Desktop development with C++,
-x64 MSVC tools, Windows SDK, and C++ CMake tools. The full IDE is optional.
-CMake must be 3.20+ and support your installed Visual Studio generator.
-The host needs hardware Direct3D 11.
-
-Obtain an **FFmpeg 6+ x64 shared development SDK**, with matching `include/`,
-`lib/`, and `bin/` directories and MSVC-compatible import libraries. FFmpeg
-command-line programs alone do not supply this SDK. See
-[Windows dependency setup](docs/WINDOWS-HOST.md#prerequisites) for download guidance.
-
-```powershell
-./Build-StarRider.ps1 -FFmpegRoot C:/tools/ffmpeg-sdk -AssetDirectory C:/games/starrider-assets
-```
-
-This builds Release and runs its configured checks. The runnable installation
-is `build/Release/`, including `starrider.exe` and copied FFmpeg DLLs; no
-separate Windows installer is required. Keep the DLLs beside the executable.
-
-### 3. Configure
-
-Copy `starrider-windows.conf` to `my-starrider.conf`. Add or uncomment:
-
-```ini
-assets = C:/games/starrider-assets
-fullscreen = desktop
-```
-
-Windows starts fullscreen by default; use `fullscreen = off` for a resizable
-window. Configure speaker layout in Windows Sound settings. Windows maps the
-game's quad output to that device, including stereo/headphone downmixing.
-Keyboard controls work immediately. For controllers, use the
-[mapping reference](#control-mapping-reference).
-
-### 4. Run the game
-
-```powershell
-./Start-StarRider.ps1 -ConfigFile ./my-starrider.conf
-```
-
-Use `-ConfigFile` so the launcher honors the file's `assets` setting; an
-explicit `-AssetDirectory` overrides it.
-
-On the first launch, startup runs at accelerated speed up to the
-**ALL SYSTEMS GO** screen and saves a cached game state used to substantially
-speed up subsequent launches, provided that the cache remains valid.
-
-With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
-release it to continue into attract mode. On a cabinet, use its mapped Advance
-control. Exit normally afterward to save the initialized settings; the original
-`NVRAM.BIN` seed is optional.
-
-Press **3** to insert coins, **1** to start, arrows to drive, **Z** for turbo,
-and **Down** for brake.
-Credit requirements depend on the ROM adjustments/NVRAM.
-**Escape** exits and saves state; **Alt+Enter** toggles fullscreen on Windows.
-
-## Non-SBC fully featured Linux
-
-### 1. Acquire and place assets
-
-Supply the ROMs, artwork, and complete verified media bundle described in the
-[asset checklist](#asset-checklist). Use an external directory, for example
-`/home/arcade/games/starrider-assets` (replace `arcade` with your user).
-Pass the indexed MP4 path with `--rf-media` and
-`--renderer opengles2` (or `opengl`). The field data is already in the MP4.
-See the [indexed launch instructions](README.md#indexed-laserdisc-media).
-
-
-
-### 2. Compile and install
-
-Use a native C++20 compiler, CMake 3.20+, Python 3, pkg-config, SDL2 2.24+
-and FFmpeg 6+ development libraries (`avformat`, `avcodec`, `avutil`,
-`swscale`, `swresample`). Headers and libraries must match the deployment OS.
-On Debian-family systems with the SDL2/FFmpeg runtimes already installed:
-
-```sh
-python3 tools/install_linux_build_deps.py
-sudo python3 tools/install_linux_build_deps.py --install
-bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets
-ctest --test-dir build-linux-native -C Release --output-on-failure
-```
-
-The first command shows the dependency plan. The helper refuses runtime
-upgrades or mismatched development packages; resolve an unsuitable OS/runtime
-explicitly. Other distros need equivalent native development packages.
-
-Run from `build-linux-native/`, or install the executable system-wide:
-
-```sh
-cmake -S . -B build-linux-native -DSTARRIDER_INSTALL_PROFILE=standalone
-sudo cmake --install build-linux-native --config Release
-```
-
-The default prefix installs `bin/starrider` under `/usr/local`. Assets remain
-usable at their external path; this profile does not register EmulationStation.
-See [installation details](docs/LINUX-INSTALL.md) for custom prefixes and staging.
-
-### 3. Configure
-
-Copy `starrider.conf` to `my-starrider.conf`. Add:
-
-```ini
-assets = /home/arcade/games/starrider-assets
-fullscreen = desktop
-```
-
-Start with automatic video/audio selection. If necessary, run
-`build-linux-native/starrider --list-drivers` and `--list-devices`, then set
-`video-driver`, `renderer`, `audio-driver`, or `audio-device` in the file.
-Wayland/X11 use the current graphical session. For Windows WSL2/WSLg,
-follow the [WSLg audio/session checks](docs/LINUX-HOST.md#wsl2-and-wslg) before launch. Linux defaults to the first
-joystick's axis 0 for steering and axis 1 for combined throttle/brake;
-[select and calibrate your controls](#control-mapping-reference).
-
-### 4. Run the game
-
-```sh
-build-linux-native/starrider --config my-starrider.conf
-```
-
-For the prefix installation, use `starrider --config /absolute/path/to/my-starrider.conf`.
-
-On the first launch, startup runs at accelerated speed up to the
-**ALL SYSTEMS GO** screen and saves a cached game state used to substantially
-speed up subsequent launches, provided that the cache remains valid.
-
-With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
-release it to continue into attract mode. On a cabinet, use its mapped Advance
-control. Exit normally afterward to save the initialized settings; the original
-`NVRAM.BIN` seed is optional.
-
-Keyboard play uses **3** coin, **1** start, arrows (including **Down** for brake),
-and **Z** turbo.
-**Escape** exits and saves. SDL/Linux does not implement Windows' Alt+Enter shortcut.
-
-## SBC / Raspberry Pi Linux
-
-A **Raspberry Pi 4 or later** is recommended for acceptable gameplay performance.
-Performance still depends on the OS, display backend and configuration.
-
-### 1. Acquire and place assets
-
-Use the same [asset checklist](#asset-checklist). Copy the indexed MP4,
-ROMs, and artwork to the board, for example `/home/arcade/games/starrider-assets` on Pi OS or
-`/userdata/starrider-assets` on Batocera. Conversion need not run on the SBC.
-
-
-
-### 2. Compile and install
-
-The architecture and libraries must match the board; an x64 Windows/Linux
-binary cannot run on ARM64. Pi OS needs the same compiler and minimum library
-versions as desktop Linux. An OS with FFmpeg 5 does not meet the requirement.
-
-On **Pi OS / RetroPie**, install dependencies using the desktop Linux steps,
-then build and test:
-
-```sh
-bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets
-ctest --test-dir build-linux-native -C Release --output-on-failure
-```
-
-For RetroPie frontend integration, exit EmulationStation, then install for its
-actual user/home (replace `/home/arcade`):
-
-```sh
-sudo bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets --install --install-profile retropie --install-home /home/arcade
-```
-
-Plain Pi OS without EmulationStation can use the desktop standalone install.
-
-On **Batocera**, first follow the [compiler provisioning recipe](docs/BATOCERA-BUILD-SETUP.md#native-compiler-on-batocera).
-It creates a separate compiler root without replacing the board's runtime
-libraries. An existing root may be selected with `STARRIDER_NATIVE_DEV_ROOT`.
-See also [native build details](docs/LINUX-HOST.md#native-batocera-build).
-Then, as root on the board:
-
-```sh
-bash tools/build_batocera_native.sh --assets /userdata/starrider-assets --install-dry-run
-bash tools/build_batocera_native.sh --assets /userdata/starrider-assets --install
-```
-
-The wrapper obtains headers matching the board's existing SDL2/FFmpeg
-libraries and checks the built executable under Batocera before deployment.
-Internet access is needed for initial header-source acquisition. Do not use
-another distro's SDK or replace Batocera's runtime libraries to make it build.
-
-Frontend installs copy user-supplied assets, executable, config and launcher.
-Updates preserve active config/NVRAM and back up replaced managed files.
-They do not restart EmulationStation; restart it normally after installation.
-See [installation layouts and prerequisites](docs/LINUX-INSTALL.md).
-
-### 3. Configure
-
-Edit the installed `starrider.conf`:
-
-| Installation | Active configuration |
-| --- | --- |
-| Batocera | `/userdata/roms/ports/starrider/starrider.conf` |
-| RetroPie | `/opt/retropie/configs/starrider/starrider.conf` |
-| Plain Pi OS | Your own config copied from `starrider.conf` |
-
-The frontend installer supplies deployment asset/save paths and fullscreen.
-On updates, new defaults appear in `starrider.conf.dist`; your active file is
-preserved. The [Batocera sample](packaging/batocera/starrider.conf) uses the
-standard keyboard and first-joystick controls. To customize them, run
-`--list-devices` and use the control mapping reference below.
-
-Keep `video-driver = auto` initially. Use `wayland`/`x11` within that session;
-`kmsdrm` needs direct DRM access with no compositor owning the display.
-`prepare-ahead = on` optionally overlaps preparation but can add one field
-(about 16.68 ms) of input latency; it is off by default, including on SBCs.
-Build success alone does not establish playable performance on a given board.
-
-### 4. Run the game
-
-Select **Star Rider** in EmulationStation after its restart. For plain Pi OS,
-launch `build-linux-native/starrider --config my-starrider.conf` from the
-graphical session, as on desktop Linux. Use the mapped coin/start controls
-and quit action; ordinary exit saves NVRAM.
-
-On the first launch, startup runs at accelerated speed up to the
-**ALL SYSTEMS GO** screen and saves a cached game state used to substantially
-speed up subsequent launches, provided that the cache remains valid.
-
-With missing or invalid saved settings, the ROM displays **FACTORY SETTINGS
-RESTORED — PRESS ADVANCE TO EXIT**. Hold **W** (default Advance) briefly, then
-release it to continue into attract mode. On a cabinet, use its mapped Advance
-control. Exit normally afterward to save the initialized settings; the original
-`NVRAM.BIN` seed is optional.
-
-## EmulationStation integration
-
-ES launches the standalone emulator; its controller setup does not replace
-Star Rider's own input bindings. Configure and test the game directly first.
-These steps use the classic ES `es_systems.cfg` / `gamelist.xml` format.
-Config locations, custom-system support and theme elements vary between ES
-forks; use your frontend's documented custom-system location rather than
-overwriting its supplied system list. The Linux installer supports the layouts
-below; Windows setup is manual.
-
-### Automatic registration on Linux
-
-Batocera and RetroPie installs above already register the system and copy the
-launcher and text XML metadata. For another compatible ES installation,
-exit ES and use the generic installer profile (replace these paths):
-
-```sh
-sudo bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets --install \
-  --install-profile emulationstation --install-home /home/arcade \
-  --install-roms-dir /home/arcade/ROMs/starrider \
-  --install-es-config /home/arcade/.emulationstation/es_systems.cfg
-```
-
-Use `--install-dry-run` in place of `--install` to review the plan first.
-This installs the game under `~/.local/share/starrider`, the active config
-under `~/.config/starrider`, and saves/logs under `~/.local/state/starrider`
-for the selected user. It merges a `starrider` system into the selected XML
-and places frontend files in the chosen ROM directory. Existing settings and
-other systems are preserved. See [installation details](docs/LINUX-INSTALL.md)
-for backups and supported layouts.
-
-### Manual registration on Windows or Linux
-
-1. Exit ES and back up its active system-list XML. Create a `starrider` folder
-   under your frontend's ROM/game directory.
-2. Create a launcher in that folder. It should set a known working directory
-   and launch the native executable with an explicit config file. Keep assets,
-   save paths, display and input settings in that config.
-3. Copy [gamelist.xml](packaging/batocera/gamelist.xml) into the folder.
-   Optional frontend artwork is supplied and configured separately by the user.
-4. Add a system entry using the example below. Merge the `<system>` element
-   into an existing `<systemList>`; do not replace entries for other games.
-5. Restart ES normally and select Star Rider. If it is absent, check the
-   configured folder, launcher extension, and ES log. If launch fails, test
-   the launcher directly as the ES user.
-
-Linux launcher example, saved as `Star Rider.sh` (make it executable with
-`chmod +x 'Star Rider.sh'`):
-
-```sh
-#!/bin/sh
-cd /home/arcade/games/StarRider || exit 1
-exec ./build-linux-native/starrider --config /home/arcade/games/StarRider/my-starrider.conf
-```
-
-Windows launcher example, saved as `Star Rider.cmd` (adjust the clone location):
-
-```bat
-@echo off
-cd /d C:\Games\StarRider
-if errorlevel 1 exit /b 1
-"build\Release\starrider.exe" --config "C:\Games\StarRider\my-starrider.conf"
-```
-
-Classic ES Linux system-list example:
-
-```xml
-<systemList>
-  <system>
-    <name>starrider</name>
-    <fullname>Star Rider</fullname>
-    <path>/home/arcade/ROMs/starrider</path>
-    <extension>.sh</extension>
-    <command>/bin/sh %ROM%</command>
-    <platform>arcade</platform>
-    <theme>starrider</theme>
-  </system>
-</systemList>
-```
-
-For Windows, change `path` to your frontend's Star Rider folder, `extension`
-to `.cmd`, and `command` to `cmd.exe /c %ROM%`. Also change the supplied
-`gamelist.xml` game path from `./Star Rider.sh` to `./Star Rider.cmd`.
-Frontend launch-command
-quoting can differ by fork; verify the launcher through your installed ES.
-
-### Theme
-
-A text-only [generic theme](packaging/emulationstation/theme.xml) is supplied.
-Optional game artwork must be provided and configured separately. The
-[Batocera system XML](packaging/batocera/es_systems_starrider.cfg) contains
-distribution-specific paths and emulator registration.
+## Download and install
+
+Choose the binary for Windows x64, Ubuntu 24.04 x64, or Raspberry Pi 4 running
+64-bit Batocera 43.1. Follow the [binary installation guide](docs/BINARY-DISTRIBUTION.md)
+for the download, required libraries, and where to extract the package.
 
 ## Asset checklist
 
-Supply the indexed MP4 and ROMs separately.
-
-Keep game data outside the clone. Directory names and ROM filenames are
-case-sensitive on Linux. Extract assets rather than placing a ROM ZIP here.
+Open the `assets` folder beside the executable. The package includes the bezel.
+Create `roms` and `video`, extract your ROM files into `roms`, and copy your
+indexed MP4 into `video` using the filename below. Match the capitalization on Linux.
 
 ```text
-starrider-assets/
+assets/
   roms/                             Original named ROM/PROM files
   frontal/frontal-hd.bmp            Supplied procedural bezel; custom HD artwork may replace it
   video/StarRider_Indexed.mp4       Indexed H.264/AAC MP4 with embedded field records
@@ -383,6 +29,23 @@ define the accepted names and sizes. Do not assume another ROM set's filenames
 are interchangeable.
 
 See [media requirements](docs/PRODUCTION-VIDEO.md) for the indexed MP4 profile.
+
+## First launch
+
+From the folder containing the executable, use the [launch command for your platform](docs/BINARY-DISTRIBUTION.md#game-files-and-first-launch).
+To customize settings, copy the packaged `starrider.conf.example` to
+`starrider.conf` in that folder. Set `assets = assets` for the layout above.
+Commented options show their defaults. To change one, remove its leading
+`#`, edit the value and save the file before launching.
+
+The first launch fast-forwards through startup to **ALL SYSTEMS GO** and
+saves a checkpoint for later launches. If you see **FACTORY SETTINGS RESTORED**,
+hold **W** (Advance) briefly and release it to enter attract mode.
+
+Press **3** to insert a coin and **1** to start. Steer with **Left** and
+**Right**, accelerate with **Up**, brake with **Down**, and press **Z** for
+turbo. **Escape** exits and saves your settings. For a cabinet or gamepad,
+see the [control mapping reference](#control-mapping-reference).
 
 ## Control mapping reference
 
@@ -400,23 +63,21 @@ audio, bezel, input bindings/calibration, buffering and worker placement.
 Keep their separate Debug sections commented for Release play.
 
 Run the executable with `--list-devices` to obtain real device identities and
-capabilities; run it with `--config my-starrider.conf --test-inputs` to inspect
-raw axes and mapped inputs without ROMs/media. On Windows the executable is
-`build/Release/starrider.exe`; on Linux it is `build-linux-native/starrider`.
-SDL can inspect joysticks without a display using `--video-driver none`.
+capabilities; run it with `--config starrider.conf --test-inputs` to inspect
+raw axes and mapped inputs without ROMs/media. SDL can inspect joysticks without a display using `--video-driver none`.
 
-Ready-to-run discovery commands (no assets or config required):
+Run these commands from the extracted package folder.
 
 ```powershell
 # Windows: WinMM device IDs, names and capabilities
-./build/Release/starrider.exe --no-config --list-devices
+.\starrider.exe --no-config --list-devices
 ```
 
 ```sh
 # Linux: SDL indices, names, GUIDs, paths and capabilities
-./build-linux-native/starrider --no-config --list-devices
+./starrider --no-config --list-devices
 # Linux over SSH / without a graphical session
-./build-linux-native/starrider --no-config --video-driver none --no-audio --list-devices
+./starrider --no-config --video-driver none --no-audio --list-devices
 ```
 
 Use the reported index with `index:N`, or the exact name with `name:NAME#N`.
@@ -439,14 +100,14 @@ these need not match Linux enumeration. `default=auto` is the built-in alias.
 
 | Action | Keyboard default | SDL joystick default |
 | --- | --- | --- |
-| `left`, `right` | Left, Right (steering ramps) | â€” |
-| `up`, `down` | Up (throttle ramp), Down (brake) | â€” |
+| `left`, `right` | Left, Right (steering ramps) | — |
+| `up`, `down` | Up (throttle ramp), Down (brake) | — |
 | `turbo` | Z | Button 0 |
 | `start1`, `start2`, `coin` | 1, 2, 3 | Buttons 2, 3, 4 |
-| `test` | Q: Auto Up/Manual Down toggle | â€” |
-| `advance` | W: service advance/entry | â€” |
-| `reset` | E: high-score reset | â€” |
-| `quit`, `bezel` | Escape, F1 | â€” |
+| `test` | Q: Auto Up/Manual Down toggle | — |
+| `advance` | W: service advance/entry | — |
+| `reset` | E: high-score reset | — |
+| `quit`, `bezel` | Escape, F1 | — |
 
 **Brake is `down`.** The core applies it to both brake switch bits (`$30` of input port `$C986`).
 
@@ -552,6 +213,123 @@ Windows saves `NVRAM-modern.bin` in the asset directory. Linux saves under
 frontend installations set their own state path. Set `nvram = /absolute/file`
 to choose another file (create its parent on Windows). `no-save = on` suppresses
 writes without clearing existing settings. Preserve your save when updating.
+
+## EmulationStation integration
+
+ES launches the standalone emulator; its controller setup does not replace
+Star Rider's own input bindings. Configure and test the game directly first.
+These steps use the classic ES `es_systems.cfg` / `gamelist.xml` format.
+Config locations, custom-system support and theme elements vary between ES
+forks; use your frontend's documented custom-system location rather than
+overwriting its supplied system list. The Linux installer supports the layouts
+below; Windows setup is manual.
+
+### Automatic registration on Linux
+
+The Batocera and RetroPie source installers register the system and copy the
+launcher and text XML metadata. For another compatible ES installation,
+exit ES and run the generic installer from the source tree (replace these paths):
+
+```sh
+sudo bash tools/build_linux.sh --assets /home/arcade/games/starrider-assets --install \
+  --install-profile emulationstation --install-home /home/arcade \
+  --install-roms-dir /home/arcade/ROMs/starrider \
+  --install-es-config /home/arcade/.emulationstation/es_systems.cfg
+```
+
+Use `--install-dry-run` in place of `--install` to review the plan first.
+This installs the game under `~/.local/share/starrider`, the active config
+under `~/.config/starrider`, and saves/logs under `~/.local/state/starrider`
+for the selected user. It merges a `starrider` system into the selected XML
+and places frontend files in the chosen ROM directory. Existing settings and
+other systems are preserved. See [installation details](docs/LINUX-INSTALL.md)
+for backups and supported layouts.
+
+### Manual registration on Windows or Linux
+
+1. Exit ES and back up its active system-list XML. Create a `starrider` folder
+   under your frontend's ROM/game directory.
+2. Create a launcher in that folder. It should set a known working directory
+   and launch the native executable with an explicit config file. Keep assets,
+   save paths, display and input settings in that config.
+3. Copy [gamelist.xml](packaging/batocera/gamelist.xml) into the folder.
+   Optional frontend artwork is supplied and configured separately by the user.
+4. Add a system entry using the example below. Merge the `<system>` element
+   into an existing `<systemList>`; do not replace entries for other games.
+5. Restart ES normally and select Star Rider. If it is absent, check the
+   configured folder, launcher extension, and ES log. If launch fails, test
+   the launcher directly as the ES user.
+
+Linux launcher example, saved as `Star Rider.sh` (make it executable with
+`chmod +x 'Star Rider.sh'`):
+
+```sh
+#!/bin/sh
+cd /home/arcade/games/StarRider || exit 1
+exec ./starrider --config /home/arcade/games/StarRider/starrider.conf
+```
+
+Windows launcher example, saved as `Star Rider.cmd` (adjust the extracted package location):
+
+```bat
+@echo off
+cd /d C:\Games\StarRider
+if errorlevel 1 exit /b 1
+".\starrider.exe" --config "C:\Games\StarRider\starrider.conf"
+```
+
+Classic ES Linux system-list example:
+
+```xml
+<systemList>
+  <system>
+    <name>starrider</name>
+    <fullname>Star Rider</fullname>
+    <path>/home/arcade/ROMs/starrider</path>
+    <extension>.sh</extension>
+    <command>/bin/sh %ROM%</command>
+    <platform>arcade</platform>
+    <theme>starrider</theme>
+  </system>
+</systemList>
+```
+
+For Windows, change `path` to your frontend's Star Rider folder, `extension`
+to `.cmd`, and `command` to `cmd.exe /c %ROM%`. Also change the supplied
+`gamelist.xml` game path from `./Star Rider.sh` to `./Star Rider.cmd`.
+Frontend launch-command
+quoting can differ by fork; verify the launcher through your installed ES.
+
+### Theme
+
+A text-only [generic theme](packaging/emulationstation/theme.xml) is supplied.
+Optional game artwork must be provided and configured separately. The
+[Batocera system XML](packaging/batocera/es_systems_starrider.cfg) contains
+distribution-specific paths and emulator registration.
+
+## Build from source (optional)
+
+Use a source build to develop the emulator or target another supported Linux
+environment. Run the build scripts from the repository root and choose Release
+for normal play.
+
+### Windows
+
+Follow the [Windows prerequisites and build instructions](docs/WINDOWS-HOST.md#prerequisites)
+to install the MSVC toolchain and FFmpeg development SDK and build the executable.
+
+### Non-SBC fully featured Linux
+
+The [native Linux build guide](docs/LINUX-HOST.md#build-and-select-backends)
+covers development packages, compilation and launch. For a system-wide install,
+see the [standalone installation profile](docs/LINUX-INSTALL.md).
+
+### SBC / Raspberry Pi Linux
+
+On Raspberry Pi OS, use the native Linux build instructions above. For RetroPie
+or another EmulationStation layout, choose the corresponding [installation profile](docs/LINUX-INSTALL.md).
+On Batocera, follow the [compiler setup](docs/BATOCERA-BUILD-SETUP.md#native-compiler-on-batocera)
+and [native build instructions](docs/LINUX-HOST.md#native-batocera-build).
 
 ## Development tools
 

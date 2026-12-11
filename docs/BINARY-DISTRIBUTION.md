@@ -1,6 +1,9 @@
 # Installing a binary release
 
-Download the archive for your system from the [Star Rider releases page](https://github.com/andrewsil1/StarRiderPortable/releases).
+Choose your system's archive from the [Star Rider releases page](https://github.com/andrewsil1/StarRiderPortable/releases)
+or sign in to GitHub and download its `package-*` artifact from a successful
+[Release packages run](https://github.com/andrewsil1/StarRiderPortable/actions/workflows/release-packages.yml)
+for the version tag. For an Actions download, unzip the outer ZIP to get the archive listed below.
 
 | System | Archive | Runtime |
 | --- | --- | --- |

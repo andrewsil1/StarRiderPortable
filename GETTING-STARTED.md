@@ -9,7 +9,7 @@ Build **Release** for normal play. The build uses the vendored MAME CPU backend.
 - [SBC / Raspberry Pi Linux](#sbc--raspberry-pi-linux)
 - [EmulationStation integration](#emulationstation-integration)
 - [Control mapping reference](#control-mapping-reference)
-- [Development and alternate code paths](#development-and-alternate-code-paths)
+- [Development tools](#development-tools)
 
 The standalone build scripts default to up to four parallel jobs, limited by the available logical processors. Use `-Jobs N` on Windows or `--jobs N` on Linux and Batocera to set the limit explicitly.
 
@@ -32,7 +32,7 @@ MP4 wherever you keep your media and pass its path with `--rf-media`. The MP4 al
 
 ### 2. Compile and install
 
-Install Visual Studio **Build Tools** with Desktop development with C++,
+Install Python 3.11 or newer and Visual Studio **Build Tools** with Desktop development with C++,
 x64 MSVC tools, Windows SDK, and C++ CMake tools. The full IDE is optional.
 CMake must be 3.20+ and support your installed Visual Studio generator.
 The host needs hardware Direct3D 11.

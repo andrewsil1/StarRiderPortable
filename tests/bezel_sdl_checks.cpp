@@ -4,7 +4,7 @@
 void require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
 int main(int argc,char** argv) {try {
     using namespace sr::linux_host;
-    auto options=parse_options({"--no-config","--test-inputs","--renderer","software","--vsync","off"});
+    auto options=parse_options({"--no-config","--test-inputs","--fullscreen","off","--renderer","software","--vsync","off"});
     Session session(options);
     const auto root=std::filesystem::temp_directory_path()/("starrider-bezel-"+std::to_string(SDL_GetPerformanceCounter()));
     std::filesystem::create_directories(root);
@@ -25,9 +25,11 @@ int main(int argc,char** argv) {try {
     auto artwork=load_bezel_artwork(argc==2?std::filesystem::path(argv[1]):sr::preferred_bezel_path(root));
     sr::DisplayLayers layers{std::vector<std::uint32_t>(640*480,0xff123456u),{},artwork.pixels,false,artwork.width,artwork.height};
     Video video(options);sr::DisplayCompositor reference;
-    for(const auto [w,h]:{std::pair{640,480},std::pair{800,600},std::pair{1920,1080},std::pair{640,480}}) {
+    for(const auto [w,h]:{std::pair{640,480},std::pair{800,600},std::pair{1024,768},std::pair{1920,1080},std::pair{640,480}}) {
         SDL_SetWindowSize(video.window(),w,h);SDL_PumpEvents();
-        const auto [ow,oh]=video.output_size();const auto area=sr::display_viewport(ow,oh);
+        const auto [ow,oh]=video.output_size();
+        require(ow==unsigned(w) && oh==unsigned(h),"SDL dummy output did not reach the requested size");
+        const auto area=sr::display_viewport(ow,oh);
         std::vector<std::uint32_t> expected;reference.compose(layers,area.width,area.height,expected);
         const auto actual=video.readback_layers(layers);
         for(unsigned y=0;y<oh;++y)for(unsigned x=0;x<ow;++x) {
@@ -42,6 +44,7 @@ int main(int argc,char** argv) {try {
         for(unsigned repeat=0;repeat<10;++repeat)video.present_layers_at(layers,{},repeat);
         layers.hide_bezel=true;video.present_layers_at(layers,{},0);
         layers.hide_bezel=false;video.present_layers_at(layers,{},0);
+        require(video.readback_layers(layers)==actual,"SDL readback changed the next frame at the same size");
         require(video.bezel_revision()==revision,"SDL fixed-size frames or visibility toggles rebuilt bezel");
     }
     std::filesystem::remove(root/"frontal-hd.bmp");

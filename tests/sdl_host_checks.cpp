@@ -33,7 +33,7 @@ int main(int argc,char** argv) {
         const bool input_only=argc==2 && std::string(argv[1])=="--input-only";
         const bool audio_only=argc==2 && std::string(argv[1])=="--audio-only";
         if(argc!=1 && !input_only && !audio_only)throw std::invalid_argument("Expected --input-only, --audio-only or no arguments");
-        auto options=parse_options({"--test-inputs","--renderer","software","--vsync","off",
+        auto options=parse_options({"--test-inputs","--fullscreen","off","--renderer","software","--vsync","off",
             "--steering-axis","wheel:0","--throttle-axis","wheel:1","--joystick","wheel=index:0",
             "--throttle-calibration","32767:-32768","--bind","coin=button:wheel:2&button:wheel:3",
             "--bind","up=hat:wheel:0:up"});
@@ -103,7 +103,7 @@ int main(int argc,char** argv) {
             for(unsigned i=0;i<pixels.size();++i)pixels[i]=0xff000000u|((i*73)&0xffffffu);
             video->present_at(pixels,{},0);
             const auto shown=video->readback();
-            require(shown.size()==640*480,"SDL default display is not 640x480");
+            require(shown.size()==640*480,"Expected a 640x480 windowed readback");
             for(unsigned y=0;y<480;++y)for(unsigned x=0;x<640;++x)
                 require(shown[y*640+x]==pixels[y*640+x],
                         "SDL native 640x480 presentation changed pixels");

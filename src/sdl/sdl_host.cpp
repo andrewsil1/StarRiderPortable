@@ -248,14 +248,19 @@ std::vector<std::uint32_t> Video::readback() const {
     std::vector<std::uint32_t> pixels(std::size_t(width)*height);
     // Read the entire drawable, including letterboxing. SDL's software driver
     // otherwise reads only its logical viewport into the start of this buffer.
-    SDL_Rect viewport;SDL_RenderGetViewport(renderer_,&viewport);
     float sx=1,sy=1;SDL_RenderGetScale(renderer_,&sx,&sy);
     check(SDL_RenderSetScale(renderer_,1,1),"Set readback scale");
+    // Save and restore the viewport in pixels. At fractional scales SDL
+    // rounds the logical dimensions returned by SDL_RenderGetViewport.
+    SDL_Rect viewport;SDL_RenderGetViewport(renderer_,&viewport);
     const SDL_Rect full{0,0,width,height};
     const auto selected=SDL_RenderSetViewport(renderer_,&full);
     const auto result=selected<0?selected:SDL_RenderReadPixels(renderer_,&full,SDL_PIXELFORMAT_ARGB8888,pixels.data(),width*4);
-    SDL_RenderSetScale(renderer_,sx,sy);SDL_RenderSetViewport(renderer_,&viewport);
+    const auto restored_viewport=SDL_RenderSetViewport(renderer_,&viewport);
+    const auto restored_scale=SDL_RenderSetScale(renderer_,sx,sy);
     check(result,"Read presentation pixels");
+    check(restored_viewport,"Restore presentation viewport");
+    check(restored_scale,"Restore presentation scale");
     return pixels;
 }
 std::pair<unsigned,unsigned> Video::output_size() const {

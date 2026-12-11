@@ -11,8 +11,8 @@ from PIL import Image
 WIDTH, HEIGHT = 1440, 1080
 SEED = 271083
 # Coordinates use a 640x480 design plane, with mirrored side panels.
-OPENINGS = ((14, 22, 626, 328, 13), (14, 340, 182, 444, 8),
-            (202, 336, 438, 444, 8), (458, 340, 626, 444, 8))
+OPENINGS = ((14, 22, 626, 328, 13), (14, 340, 176, 444, 8),
+            (202, 336, 438, 444, 8), (464, 340, 626, 444, 8))
 
 
 def rounded_distance(x, y, box):

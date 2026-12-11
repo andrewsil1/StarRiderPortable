@@ -19,7 +19,7 @@ transparent-key pixels. It is a 1440x1080, uncompressed 24-bit BMP.
 Canonical SHA-256:
 
 ```text
-29bc3c03e7bbcbff2dd7f3cc30b8215b6daa7a7707220f923725bc6caf39718e
+669b95db53b0a09b1b20f9d70ea6b8e2952b973984a85db9397e6ecc6212dded
 ```
 
 To regenerate from the repository root:

@@ -9,7 +9,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BEZEL_SHA256 = "29bc3c03e7bbcbff2dd7f3cc30b8215b6daa7a7707220f923725bc6caf39718e"
+BEZEL_SHA256 = "669b95db53b0a09b1b20f9d70ea6b8e2952b973984a85db9397e6ecc6212dded"
 CONFIGS = {
     "windows-x64": "starrider-windows.conf",
     "linux-x64": "starrider.conf",

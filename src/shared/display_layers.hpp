@@ -65,12 +65,11 @@ public:
                 for(unsigned x=0;x<width;++x) {
                     const int raster_x=(2*x+1)*624/(2*width);
                     const bool mirror=panel_row && raster_x>=184 && raster_x<436;
-                    const bool vacated=panel_row && raster_x>=172 && raster_x<184;
                     const int column=60+raster_x-(mirror?12:0);
                     const int sx=expand ? 9*column+8236-18*int(field.pan) : 18*column-796;
                     const auto disc=source && field.video_enabled && sx>=0 && sx<16*media::RfBundle::width ?
                         (*source)[source_row*media::RfBundle::width+sx/16] : 0u;
-                    const auto over=vacated?0u:ink[overlay_row*320+(mirror?0:6)+raster_x/2];
+                    const auto over=ink[overlay_row*320+6+raster_x/2];
                     const unsigned opacity=over>>24;
                     auto pixel=0xff000000u;
                     for(unsigned shift:{0u,8u,16u}) {

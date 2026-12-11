@@ -63,8 +63,8 @@ int main() {
         std::array<std::uint8_t,sr::detail::vgg_pixel_bytes> sprite{};
         std::array<std::uint32_t,16> palette{};
         palette[1]=0xffff00ffu;
-        // A two-cell sprite at the old mirror edge and a score glyph to its left.
-        sprite[46*256+186]=0x11;
+        // A two-cell rider in the mirror and a separate score glyph.
+        sprite[80*256+186]=0x11;
         sprite[40*256+186]=0x10;
         sr::detail::OverlayScanout scan;
         scan.advance(186,sprite.data(),palette.data(),false);
@@ -74,8 +74,7 @@ int main() {
         for(unsigned y:{340u,341u}) {
             const auto row=composite.begin()+y*624;
             require(row[148]==palette[1],"Score glyph moved with mirror");
-            require(row[172]==disc->at((y+44)*source_width+211),"Mirror sprite bled into left score");
-            require(row[184]==palette[1] && row[187]==palette[1],"Mirror sprite registration");
+            require(row[308]==palette[1] && row[311]==palette[1] && row[320]!=palette[1],"Mirror sprite registration");
             require(row[426]==disc->at((y+44)*source_width+483),"Right edge of mirror cutout");
             require(row[450]==disc->at((y+44)*source_width+524),"Right score registration");
         }

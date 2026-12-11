@@ -101,7 +101,12 @@ float4 rf_display(Vertex v) : SV_TARGET {
     // Integrate coverage across adjacent cells when enlarging; at reduced
     // size the nearest-cell fallback keeps the background visible.
     float2 ratio=float2(312,240)/geometry.xy;
-    float2 p=position*ratio+float2(6,16);
+    int2 raster=int2((2*uint2(position)+1)*uint2(624,480)/(2*uint2(geometry.xy)));
+    // Move the mirror and its sprites together between the lower bezel dividers.
+    bool panel_row=raster.y>=330 && raster.y<448;
+    bool mirror=panel_row && raster.x>=184 && raster.x<436;
+    bool vacated=panel_row && raster.x>=172 && raster.x<184;
+    float2 p=position*ratio+float2(mirror?0:6,16);
     float2 f=frac(p);
     float4 ink;
     if(all(ratio<=1)) {
@@ -111,6 +116,7 @@ float4 rf_display(Vertex v) : SV_TARGET {
         // At a tiny window, use the nearest cell rather than lose RF video.
         ink=overlay.Load(int3(int2(p),0));
     }
+    if(vacated) ink=0;
     // Map the viewport to the reference scanout before selecting A or B.
     // The captured road uses two horizontal mappings: the bypass samples
     // at 9/8 source pixels per scanout pixel, and the expanded road at
@@ -121,7 +127,7 @@ float4 rf_display(Vertex v) : SV_TARGET {
     static const float pan_to_source_pixels = 1.125;
     static const float expanded_source_origin = 514.75;
     static const float bypass_origin_correction = 49.75;
-    int2 n=int2((2*uint2(position)+1)*uint2(624,480)/(2*uint2(geometry.xy)))+int2(60,32);
+    int2 n=raster+int2(mirror?48:60,32);
     uint parity=n.y&1;
     float3 background=0;
     if(rf_field[parity]>0.5) {

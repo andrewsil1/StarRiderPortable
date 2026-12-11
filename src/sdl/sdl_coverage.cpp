@@ -147,10 +147,15 @@ void main() {
     // PROM maps logical VGG column zero to native output column 48. A
     // logical cell spans two output columns and two interleaved rows.
     // Native crop origin (60,32) therefore starts at logical cell (6,16).
-    vec2 p=position*coverage_scale.xy+vec2(6.0,16.0)*video_params.w;
+    vec2 raster=floor(position*vec2(624.0,480.0)/geometry.xy);
+    // Move the mirror and its sprites together between the lower bezel dividers.
+    bool panel_row=video_params.w>0.5 && raster.y>=330.0 && raster.y<448.0;
+    bool mirror=panel_row && raster.x>=184.0 && raster.x<436.0;
+    bool vacated=panel_row && raster.x>=172.0 && raster.x<184.0;
+    vec2 p=position*coverage_scale.xy+vec2(mirror?0.0:6.0,16.0)*video_params.w;
     vec2 f=fract(p);
     vec2 uv=(floor(p)+min(f*coverage_scale.zw,0.5)+max((f-1.0)*coverage_scale.zw+0.5,0.0))/vec2(320.0,260.0);
-    vec4 ink=texture2D(overlay_image,uv);
+    vec4 ink=vacated?vec4(0.0):texture2D(overlay_image,uv);
     vec4 background=texture2D(background_image,source);
     if(video_params.z>2.5) {
         // Native RF capture aperture: x=60..683, y=32..511. Use line parity
@@ -166,7 +171,7 @@ void main() {
         const float pan_to_source_pixels = 1.125;
         const float expanded_source_origin = 514.75;
         const float bypass_origin_correction = 49.75;
-        vec2 n=floor(position*vec2(624.0,480.0)/geometry.xy)+vec2(60.0,32.0);
+        vec2 n=raster+vec2(mirror?48.0:60.0,32.0);
         bool a=mod(n.y,2.0)<0.5;
         if((a?rf_visible.x:rf_visible.y)>0.5) {
             const float road_end_line = 362.0;

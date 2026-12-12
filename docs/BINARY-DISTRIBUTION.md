@@ -6,7 +6,7 @@ If you're downloading from [GitHub Actions](https://github.com/andrewsil1/StarRi
 sign in, open the successful run for your version tag and download the matching
 `package-*` artifact. Unzip it to find the archive listed below.
 
-| System | Archive | Runtime |
+| System | Archive | Runtime dependencies |
 | --- | --- | --- |
 | Windows x64 with hardware Direct3D 11 | `starrider-windows-x64.zip` | FFmpeg 8.1 shared DLLs |
 | Ubuntu 24.04 x64 | `starrider-linux-x64.tar.gz` | SDL2 and FFmpeg 6.1 from Ubuntu |
@@ -37,7 +37,7 @@ tar -xzf starrider-linux-x64.tar.gz
 
 The executable is in the extracted `starrider-linux-x64` folder.
 
-## Raspberry Pi 4 with Batocera
+## Raspberry Pi 4 with Batocera (likely other 64-bit Pi Linux OSes as well)
 
 From the download folder on the Pi, extract the archive to persistent storage.
 

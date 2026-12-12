@@ -32,13 +32,11 @@ For exact file sizes, see the [game](src/shared/core.cpp) and
 Open a terminal in the folder containing the executable and run the
 [launch command for your system](docs/BINARY-DISTRIBUTION.md#game-files-and-first-launch).
 
-The first launch fast-forwards through startup to **ALL SYSTEMS GO** and
-saves a checkpoint for later launches. If you see **FACTORY SETTINGS RESTORED**,
-hold **W** (Advance) briefly and release it to enter attract mode.
+Star Rider has a ridiculously lengthy and slow boot-time self-diagnostic.  In order to minimize the pain, the first launch fast-forwards through startup to **ALL SYSTEMS GO** and saves a checkpoint for later launches, which will skip over it altogether. If you see **FACTORY SETTINGS RESTORED**, hold **W** (Advance) briefly and release it to enter attract mode.
 
 Press **3** to insert a coin and **1** to start. Steer with **Left** and
 **Right**, accelerate with **Up**, brake with **Down**, and press **Z** for
-turbo. **Escape** exits and saves your settings. For a cabinet or gamepad,
+turbo. **Escape** exits and saves your settings. To use joysticks, wheels, a gamepad, etc.,
 see the [control mapping reference](#control-mapping-reference).
 
 ## Control mapping reference
@@ -46,8 +44,8 @@ see the [control mapping reference](#control-mapping-reference).
 ### Config rules and device discovery
 
 To save your preferences, copy `starrider.conf.example` to `starrider.conf`
-beside the executable. Set `assets = assets` for the layout above.
-Commented settings show the defaults. Remove the leading `#` to change a value.
+beside the executable. Set `assets = assets` for the layout above, or replace the right side with the path to your assets folder.
+Commented settings within the .conf file show the defaults. Remove the leading `#` to change a value to one of the other choices shown.
 
 - Write one `option = value` per line. Leave paths unquoted and put comments on separate lines.
 - Relative paths start in the folder where you launch Star Rider. Use absolute paths if you launch from several locations.
@@ -83,7 +81,7 @@ Declare devices with `joystick = ALIAS=SELECTOR`:
 
 Indices and optional name/GUID occurrences are **zero-based** (omitted occurrence
 means 0). Prefer stable paths/GUIDs on Linux. Windows uses WinMM names/IDs;
-these need not match Linux enumeration. `default=auto` is the built-in alias.
+these likely would not match Linux enumeration. `default=auto` is the built-in alias.
 
 ### Digital actions, buttons and hats
 
@@ -186,7 +184,7 @@ Digital controls override the corresponding axes while held. Unplugging a
 controller resets its axes to neutral. Losing window focus releases inputs
 unless you enable background input.
 
-Check direction, center, full travel and buttons in the game's control test.
+Check direction, center, full travel and buttons in the game's control test, reached through the "Advance" key sequence.
 See [cabinet calibration](docs/CABINET-CONTROLS.md) for encoder setup.
 
 ### Settings and saved state
@@ -272,15 +270,3 @@ Run the build commands from the repository root. Choose Release for normal play.
 - [Desktop Linux and Raspberry Pi OS](docs/LINUX-HOST.md#build-and-select-backends)
 - Batocera requires [compiler setup](docs/BATOCERA-BUILD-SETUP.md#native-compiler-on-batocera) before the [native build](docs/LINUX-HOST.md#native-batocera-build).
 - [Linux and RetroPie installation profiles](docs/LINUX-INSTALL.md)
-
-## Development tools
-
-- Indexed replay, recording and field metrics are available in both Release and
-  Debug. See [indexed LaserDisc media options](docs/OPTIONS.md#indexed-laserdisc-media-both).
-- For headless playback and the asset-backed decoder and audio checks, see the
-  [host validation guide](docs/HOST-INTERFACES.md#validation).
-- The [Windows development check](docs/WINDOWS-HOST.md#development-commands)
-  verifies Direct3D pixel readback in Debug builds.
-- **Compiler troubleshooting:** `STARRIDER_ENABLE_IPO=OFF` (Windows script:
-  `-EnableIPO:$false`) disables link-time optimization. Keep normal Release
-  defaults unless diagnosing a toolchain problem.

@@ -64,9 +64,33 @@ std::size_t apply_deinterlace_option(DeinterlaceOptions& options,std::span<const
     }
     return separate ? 2 : 1;
 }
+std::size_t apply_foreground_option(ForegroundFilter& filter,std::span<const std::string> args) {
+    if(args.empty())return 0;
+    const std::string_view arg=args.front();
+    const auto equal=arg.find('=');
+    const auto name=arg.substr(0,equal);
+    if(name!="--foreground-filter" && name!="--foreground-sigma-x" && name!="--foreground-sigma-y")return 0;
+    const bool separate=equal==std::string_view::npos;
+    if(separate && (args.size()<2 || args[1].starts_with("--")))
+        throw std::invalid_argument("Missing value for "+std::string(name));
+    const std::string_view value=separate ? std::string_view(args[1]) : arg.substr(equal+1);
+    if(name=="--foreground-filter") {
+        if(value!="on" && value!="off")throw std::invalid_argument("--foreground-filter expects on or off");
+        filter.enabled=value=="on";
+    } else {
+        float sigma=0;
+        const auto [end,error]=std::from_chars(value.data(),value.data()+value.size(),sigma);
+        if(error!=std::errc{} || end!=value.data()+value.size() || !std::isfinite(sigma) || sigma<0 || sigma>.8f)
+            throw std::invalid_argument(std::string(name)+" expects a number from 0.0 through 0.8");
+        (name=="--foreground-sigma-x"?filter.sigma_x:filter.sigma_y)=sigma;
+    }
+    return separate ? 2 : 1;
+}
 void apply_options(Options& options,const std::vector<std::string>& args) {
     for(std::size_t i=0;i<args.size();++i) {
-        const auto consumed=apply_deinterlace_option(options.deinterlace,std::span(args).subspan(i));
+        const auto remaining=std::span(args).subspan(i);
+        auto consumed=apply_deinterlace_option(options.deinterlace,remaining);
+        if(!consumed)consumed=apply_foreground_option(options.foreground,remaining);
         if(consumed) {i+=consumed-1;continue;}
         const auto& arg=args[i];
         const auto value=[&]() -> const std::string& {
@@ -368,6 +392,9 @@ Scheduling (SDL):
   --worker-affinity[=on|off] Separate board CPU when 4+ CPUs are allowed (default on)
 
 Inspection:
+  --foreground-filter on|off Gaussian foreground softening (default on)
+  --foreground-sigma-x N     Horizontal spread in foreground pixels, 0..0.8 (default 0.32)
+  --foreground-sigma-y N     Vertical spread in foreground pixels, 0..0.8 (default 0.16)
   --no-bezel                  Hide the cabinet bezel (F1 toggles it at runtime)
   --frames N                  Exit after N fields/samples (normal default unlimited)
   --list-drivers              List compiled SDL video/audio/render backends

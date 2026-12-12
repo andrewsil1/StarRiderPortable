@@ -177,6 +177,7 @@ int main(int argc,char** argv) {
                     rf_presentation.prime_startup(media,captured.rf);
                     seed_rf_at_startup=false;
                 }
+                result.layers->foreground=options.foreground;
                 rf_presentation.update(*result.layers,media,captured.rf.back(),request);
                 const auto& effects=captured.field.effects;
                 if(!result.accelerating)result.pcm=media.audio(request.frame,request.step,effects,

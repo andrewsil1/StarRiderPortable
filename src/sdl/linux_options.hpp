@@ -2,6 +2,7 @@
 #include "build_config.hpp"
 #include "cabinet_controls.hpp"
 #include "deinterlace_options.hpp"
+#include "foreground_filter.hpp"
 #include <filesystem>
 #include <span>
 #include <string>
@@ -12,6 +13,7 @@ namespace sr::linux_host {
 struct Options {
     std::filesystem::path assets, nvram, rf_media, rf_replay, rf_metrics, rf_record;
     DeinterlaceOptions deinterlace;
+    ForegroundFilter foreground;
     std::string video_driver="auto", renderer="auto", audio_driver="auto", audio_device;
     int display=0, drm_device=-1, width=640, height=480;
     std::string fullscreen="desktop", scale="nearest";
@@ -33,6 +35,7 @@ struct Options {
 };
 struct ArgumentLayers {std::vector<std::string> config,cli,origins;};
 // Return the number of arguments consumed, or zero for an unrelated option.
+std::size_t apply_foreground_option(ForegroundFilter& options,std::span<const std::string> args);
 std::size_t apply_deinterlace_option(DeinterlaceOptions& options,std::span<const std::string> args);
 ArgumentLayers read_arguments(const std::vector<std::string>& args);
 Options parse_layers(const ArgumentLayers& layers,Options options={},bool require_assets=true);

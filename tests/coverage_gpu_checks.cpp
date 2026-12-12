@@ -57,6 +57,47 @@ int main(int argc,char** argv) {try {
         if(video.bezel_revision()!=revision)throw std::runtime_error("Unchanged SDL viewport rescaled bezel");
         }
     }
+    // In the main crop this stripe spans exactly x=160..319 at 640x480.
+    // Alternating columns expose a different horizontal phase in either mode.
+    sr::DisplayLayers indexed;
+    indexed.hide_bezel=true;
+    indexed.rf_pair=sr::RfDisplayPair{{sr::RfDisplayField{320,true,true},
+                                      sr::RfDisplayField{320,false,true}}};
+    auto disc=std::make_shared<std::vector<std::uint32_t>>(720*524);
+    for(unsigned i=0;i<disc->size();++i)(*disc)[i]=(i&1)?0xffffffffu:0xff000000u;
+    indexed.disc_source=disc;
+    bytes.fill(0);
+    for(unsigned x=37;x<76;++x)bytes[x*256+180]=0x11;
+    palette[1]=0xff00ffffu;
+    sr::detail::OverlayScanout scan;
+    scan.advance(180,bytes.data(),palette.data(),false);
+    indexed.overlay=scan.snapshot();
+    auto check_indexed=[&](unsigned width,unsigned height,sr::ForegroundFilter filter) {
+        indexed.foreground=filter;
+        const auto actual=video.readback_layers_at(indexed,width,height);
+        std::vector<std::uint32_t> expected;
+        reference.compose(indexed,width,height,expected);
+        if(actual.size()!=expected.size())throw std::runtime_error("Indexed GPU readback dimensions");
+        for(unsigned i=0;i<actual.size();++i)for(unsigned shift:{0u,8u,16u})
+            if(std::abs(int((actual[i]>>shift)&255)-int((expected[i]>>shift)&255))>3)
+                throw std::runtime_error("Indexed GPU registration differs at pixel "+std::to_string(i));
+    };
+    check_indexed(640,480,{});
+    check_indexed(1024,768,{});
+    check_indexed(640,480,{true,0,.6f});
+    check_indexed(640,480,{true,.8f,0});
+    check_indexed(640,480,{false});
+    // The curved shoulder must uncover both ends of a centered top stripe.
+    indexed.hide_bezel=false;
+    indexed.bezel=std::make_shared<std::vector<std::uint32_t>>(640*480,0xff000000u);
+    for(unsigned x=36;x<116;++x)bytes[x*256+16]=0x11;
+    scan.reset();
+    scan.advance(16,bytes.data(),palette.data(),false);
+    indexed.overlay=scan.snapshot();
+    const auto framed=video.readback_layers_at(indexed,640,480);
+    for(unsigned x:{156u,483u})
+        if((framed.at(x)&0xffffffu)!=(palette[1]&0xffffffu))
+            throw std::runtime_error("Main opening clips the first line");
     // A/B includes actual driver submission and compositor waits. Same native
     // textures and full-screen dimensions; no game state or NVRAM is touched.
     std::vector<std::uint32_t> legacy;

@@ -7,7 +7,10 @@
 #include <stdexcept>
 
 int main(int argc,char** argv) try {
-    if(argc<3)throw std::invalid_argument("Usage: starrider_headless ASSETS FIELDS [RF_REPLAY] [--deinterlace_mode MODE] [--rolling_gain GAIN] [--adaptive_fade true|false]");
+    if(argc<3)throw std::invalid_argument(
+        "Usage: starrider_headless ASSETS FIELDS [RF_REPLAY] "
+        "[--deinterlace_mode MODE] [--rolling_gain GAIN] [--adaptive_fade true|false] "
+        "[--foreground-filter on|off] [--foreground-sigma-x N] [--foreground-sigma-y N]");
     const auto assets=std::filesystem::path(argv[1]);
     const auto fields=std::stoul(argv[2]);
     int first_option=3;
@@ -15,8 +18,11 @@ int main(int argc,char** argv) try {
     if(argc>3 && !std::string_view(argv[3]).starts_with("--"))replay_file=argv[first_option++];
     const std::vector<std::string> args(argv+first_option,argv+argc);
     sr::DeinterlaceOptions deinterlace;
+    sr::ForegroundFilter foreground;
     for(std::size_t i=0;i<args.size();) {
-        const auto consumed=sr::linux_host::apply_deinterlace_option(deinterlace,std::span(args).subspan(i));
+        const auto remaining=std::span(args).subspan(i);
+        auto consumed=sr::linux_host::apply_deinterlace_option(deinterlace,remaining);
+        if(!consumed)consumed=sr::linux_host::apply_foreground_option(foreground,remaining);
         if(!consumed)throw std::invalid_argument("Unknown argument: "+args[i]);
         i+=consumed;
     }
@@ -39,6 +45,7 @@ int main(int argc,char** argv) try {
         if(!request.redraw)continue;
         sr::DisplayLayers layers;
         layers.hide_bezel=true;
+        layers.foreground=foreground;
         layers.overlay=field.overlay;
         presentation.update(layers,media,sr::rf_scanned_field(),request);
         compositor.compose(layers,sr::output_width,sr::output_height,pixels);

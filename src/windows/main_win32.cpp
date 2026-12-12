@@ -272,6 +272,7 @@ int wmain(int argc, wchar_t **argv) {
                     rf_presentation.prime_startup(media,scanned_rf);
                     seed_rf_at_startup=false;
                 }
+                layers.foreground=runtime.foreground;
                 rf_presentation.update(layers,media,scanned_rf.back(),request);
                 return layers;
             };

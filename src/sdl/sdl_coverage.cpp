@@ -32,6 +32,7 @@ struct GpuCoverage::Impl {
     bool bgra=false;
     std::vector<std::uint32_t> overlay,rgba;
     BezelCache bezel_cache;
+    detail::ForegroundKernel kernel;
     std::uint64_t uploaded_bezel_revision=0;
 
     explicit Impl(bool desktop):desktop(desktop) {
@@ -113,6 +114,29 @@ vec3 fade_field(vec3 rgb,float gain) {
     return mix(linear*12.92,1.055*pow(linear,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),linear));
 }
 uniform int hide_bezel;
+uniform sampler2D kernel_image;
+// Sample the two pairs of adjacent cells on each axis. The table's
+// red and green channels position the reads within the pairs. Blue
+// blends their results. Transparent texels have premultiplied zero RGB.
+vec4 soft_foreground(vec2 p,bool main_view) {
+    vec2 edge=floor(p+0.5);
+    vec2 phase=fract(p+0.5);
+    vec3 h=texture2D(kernel_image,vec2(phase.x,0.25)).rgb;
+    vec3 v=texture2D(kernel_image,vec2(phase.y,0.75)).rgb;
+    vec2 x=edge.x+vec2(-1.5,0.5)+h.rg;
+    vec2 y=edge.y+vec2(-1.5,0.5)+v.rg;
+    // Stop at the crop boundary so the two horizontal registrations
+    // never show through one another at the top of the score panels.
+    y=main_view?clamp(y,16.5,180.5):clamp(y,181.5,255.5);
+    vec2 visible=clamp(x+0.5,0.0,1.0);
+    x/=320.0;
+    y/=260.0;
+    vec4 left=mix(texture2D(overlay_image,vec2(x.x,y.x)),
+                  texture2D(overlay_image,vec2(x.x,y.y)),v.b);
+    vec4 right=mix(texture2D(overlay_image,vec2(x.y,y.x)),
+                   texture2D(overlay_image,vec2(x.y,y.y)),v.b);
+    return mix(left*visible.x,right*visible.y,h.b);
+}
 void main() {
     vec2 position=vec2(gl_FragCoord.x-geometry.z,geometry.y-(gl_FragCoord.y-geometry.w));
     vec2 source=(floor(position*vec2(640.0,480.0)/geometry.xy)+0.5)/vec2(640.0,480.0);
@@ -123,7 +147,8 @@ void main() {
         vec2 logical=position*vec2(640.0,480.0)/geometry.xy;
         const float side=128.0/9.0;       // HD bitmap's opening begins at x=32/1440
         const float shoulder=320.0-side;
-        const float top_half_width=145.0; // leaves the whole first-line antenna visible
+        // Keep the antenna clear on the first line and the curve symmetric.
+        float top_half_width=145.0+video_params.x*640.0/624.0;
         const float join_height=320.0/9.0; // HD bitmap sides run straight below y=80/1080
         if(logical.y<join_height && abs(logical.x-320.0)<shoulder+1.0) {
             float t=logical.y/join_height;
@@ -143,21 +168,26 @@ void main() {
         }
     }
     if(frame.a==1.0) {gl_FragColor=frame;return;}
-    // RF video and foreground share the MAME scanout crop. The horizontal
-    // PROM maps logical VGG column zero to native output column 48. A
-    // logical cell spans two output columns and two interleaved rows.
-    // Native crop origin (60,32) therefore starts at logical cell (6,16).
+    // Translate both main layers in scanout columns before scaling.
+    // Each VGG cell spans two columns and two interleaved rows.
     vec2 raster=floor(position*vec2(624.0,480.0)/geometry.xy);
-    // Only the rearview disc picture needs horizontal registration.
+    float shift=raster.y<330.0 ? video_params.x : 0.0;
     bool panel_row=video_params.w>0.5 && raster.y>=330.0 && raster.y<448.0;
     bool mirror=panel_row && raster.x>=184.0 && raster.x<436.0;
-    vec2 p=position*coverage_scale.xy+vec2(6.0,16.0)*video_params.w;
-    vec2 f=fract(p);
-    vec2 uv=(floor(p)+min(f*coverage_scale.zw,0.5)+max((f-1.0)*coverage_scale.zw+0.5,0.0))/vec2(320.0,260.0);
-    vec4 ink=texture2D(overlay_image,uv);
+    vec2 p=position*coverage_scale.xy+vec2(6.0-0.5*shift,16.0)*video_params.w;
+    vec4 ink;
+    if(video_params.y>0.5) {
+        ink=soft_foreground(p,raster.y<330.0);
+    } else {
+        vec2 f=fract(p);
+        vec2 uv=(floor(p)+min(f*coverage_scale.zw,0.5)+max((f-1.0)*coverage_scale.zw+0.5,0.0))/vec2(320.0,260.0);
+        ink=texture2D(overlay_image,uv);
+        // With the bezel hidden the viewport can extend left of VGG memory.
+        ink*=clamp(p.x*coverage_scale.z+0.5,0.0,1.0);
+    }
     vec4 background=texture2D(background_image,source);
     if(video_params.z>2.5) {
-        // Native RF capture aperture: x=60..683, y=32..511. Use line parity
+        // Native RF capture rows are 32..511. Use line parity
         // from that aperture, not the resized desktop viewport's parity.
         // Bypass begins at y=362 even if the ROM keeps expansion requested.
         // Map the viewport to the reference scanout before selecting A or B.
@@ -170,16 +200,16 @@ void main() {
         const float pan_to_source_pixels = 1.125;
         const float expanded_source_origin = 514.75;
         const float bypass_origin_correction = 49.75;
-        vec2 n=raster+vec2(mirror?48.0:60.0,32.0);
-        bool a=mod(n.y,2.0)<0.5;
+        float line=raster.y+32.0;
+        bool a=mod(line,2.0)<0.5;
         if((a?rf_visible.x:rf_visible.y)>0.5) {
             const float road_end_line = 362.0;
             const float expanded_line_offset = 10.0, bypass_line_offset = 12.0;
-            bool expand=n.y<road_end_line && (a?rf_pan.z:rf_pan.w)>0.5;
-            float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0);
+            bool expand=line<road_end_line && (a?rf_pan.z:rf_pan.w)>0.5;
+            float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0)-shift;
             float sx=expand ? column*road_expanded_scale+expanded_source_origin-(a?rf_pan.x:rf_pan.y)*pan_to_source_pixels
                             : column*road_bypass_scale-bypass_origin_correction;
-            float sy=n.y+(expand?expanded_line_offset:bypass_line_offset);
+            float sy=line+(expand?expanded_line_offset:bypass_line_offset);
             // Read at the center of the matching line; never interpolate
             // between fields with different capture times.
             const vec2 captured_size = vec2(720.0,524.0);
@@ -201,6 +231,7 @@ void main() {
         Uniform1i(GetUniformLocation(program,"overlay_image"),1);Uniform1i(GetUniformLocation(program,"bezel_image"),2);
         Uniform1i(GetUniformLocation(program,"disc_image"),3);video_params=GetUniformLocation(program,"video_params");
         rf_params=GetUniformLocation(program,"rf_pan");rf_enable=GetUniformLocation(program,"rf_visible");
+        Uniform1i(GetUniformLocation(program,"kernel_image"),4);
         Uniform1i(GetUniformLocation(program,"rf_second_disc"),5);
         rf_glow=GetUniformLocation(program,"rf_glow");
         geometry=GetUniformLocation(program,"geometry");scale=GetUniformLocation(program,"coverage_scale");hide=GetUniformLocation(program,"hide_bezel");
@@ -244,6 +275,10 @@ void main() {
             upload(0,layers.background,640,480);
         }
         layers.overlay.texture_pixels(overlay);upload(1,overlay,320,260);
+        const bool soften=rf && layers.foreground.active();
+        if(soften && kernel.prepare(area.width,area.height,layers.foreground))
+            upload(4,kernel.pixels(),detail::ForegroundKernel::phases,2);
+        else if(!allocated[4])upload(4,std::vector<std::uint32_t>(1,0),1,1);
         // The queued field owns this picture; only the GL owner touches the
         // upload. Pan-only fields reuse the source texture, including on GLES.
         const bool rolling=rf && layers.rf_rolling;
@@ -282,7 +317,7 @@ void main() {
         Uniform4f(scale,overlay_width/area.width,overlay_height/area.height,
             area.width/overlay_width,area.height/overlay_height);
         Uniform1i(hide,layers.hide_bezel || !have_bezel);
-        Uniform4f(video_params,0,0,sample_disc?3.f:0.f,rf?1.f:0.f);
+        Uniform4f(video_params,rf?float(rf_main_shift):0.f,soften?1.f:0.f,sample_disc?3.f:0.f,rf?1.f:0.f);
         if(rf){
             const auto &a=rf->field[0], &b=rf->field[1];
             Uniform4f(rf_params,float(a.pan),float(b.pan),float(a.expand),float(b.expand));

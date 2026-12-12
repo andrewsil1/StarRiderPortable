@@ -69,6 +69,30 @@ int main(int argc,char** argv) {
                 }
             }
         }
+        {
+            TemporaryConfig config;
+            config.write("foreground-filter = off\nforeground-sigma-x = 0.8\nforeground-sigma-y = 0\n");
+            for(bool windows:{false,true}) {
+                const auto parse=[&](std::vector<std::string> args) {
+                    return (windows ? sr::windows_host::parse_options(args).runtime : parse_options(args)).foreground;
+                };
+                require(parse({"--no-config","--test-inputs"})==sr::ForegroundFilter{true,.32f,.16f},
+                        "Foreground filter defaults");
+                require(parse({"--config",config.path.string(),"--test-inputs"})==sr::ForegroundFilter{false,.8f,0},
+                        "Foreground filter config");
+                require(parse({"--config",config.path.string(),"--foreground-filter","on",
+                               "--foreground-sigma-y=.5","--test-inputs"})==sr::ForegroundFilter{true,.8f,.5f},
+                        "CLI overrides selected foreground settings");
+                for(const auto* invalid:{"--foreground-filter=yes","--foreground-sigma-x=-0.1",
+                        "--foreground-sigma-y=0.81","--foreground-sigma-x=nan","--foreground-sigma-y=inf",
+                        "--foreground-sigma-x=0.2x","--foreground-sigma-y"}) {
+                    bool rejected=false;
+                    try {parse({"--no-config","--test-inputs",invalid});}
+                    catch(const std::invalid_argument&) {rejected=true;}
+                    require(rejected,"Invalid foreground option accepted");
+                }
+            }
+        }
         require(!parse_options({"--no-config","--test-inputs","--startup-cache=off"}).startup_cache,"Disable startup cache");
         require(parse_options({"--no-config","--test-inputs","--real-time-startup"}).real_time_startup,"Real-time startup CLI");
         require(sr::windows_host::parse_options({"--no-config","--test-inputs","--real-time-startup","--frames","3"}).runtime.real_time_startup,"Windows real-time startup flag preserves following option");

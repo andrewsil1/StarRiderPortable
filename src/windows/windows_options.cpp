@@ -81,6 +81,9 @@ Display and audio:
   --fullscreen off|desktop  Default desktop; off uses a resizable window
   --size WIDTHxHEIGHT       Window client size (default 640x480)
   --no-audio                Silent host output (default off)
+  --foreground-filter on|off Gaussian foreground softening (default on)
+  --foreground-sigma-x N     Horizontal spread in foreground pixels, 0..0.8 (default 0.32)
+  --foreground-sigma-y N     Vertical spread in foreground pixels, 0..0.8 (default 0.16)
   --no-bezel                Hide bezel (default off; F1 toggles at runtime)
 Controls:
   --joystick ALIAS=SELECTOR Repeatable: auto, none, index:N, name:NAME[#N]

@@ -46,6 +46,7 @@ float4 ps(Vertex v) : SV_TARGET { return image.Sample(pixels, v.uv); }
 Texture2D overlay : register(t1);
 Texture2D bezel : register(t2);
 Texture2D disc : register(t3);
+Texture2D kernel_image : register(t4);
 Texture2D rf_other : register(t5);
 SamplerState coverage : register(s1);
 cbuffer Display : register(b0) { float4 geometry; float4 options; float4 video; float4 rf_pan; float4 rf_field; float4 rf_gain; }
@@ -65,6 +66,28 @@ float4 layered(Vertex v) : SV_TARGET {
     float4 frame=bezel.Load(int3(uint2(position),0));
     return options.x>0.5 ? color : float4(frame.rgb+color.rgb*(1-frame.a),1);
 }
+// Sample the two pairs of adjacent cells on each axis. The table's
+// red and green channels position the reads within the pairs. Blue
+// blends their results. Transparent texels have premultiplied zero RGB.
+float4 soft_foreground(float2 p,bool main_view) {
+    float2 edge=floor(p+0.5);
+    float2 phase=frac(p+0.5);
+    float3 h=kernel_image.SampleLevel(pixels,float2(phase.x,0.25),0).rgb;
+    float3 v=kernel_image.SampleLevel(pixels,float2(phase.y,0.75),0).rgb;
+    float2 x=edge.x+float2(-1.5,0.5)+h.rg;
+    float2 y=edge.y+float2(-1.5,0.5)+v.rg;
+    // Stop at the crop boundary so the two horizontal registrations
+    // never show through one another at the top of the score panels.
+    y=main_view?clamp(y,16.5,180.5):clamp(y,181.5,255.5);
+    float2 visible=clamp(x+0.5,0.0,1.0);
+    x/=320.0;
+    y/=260.0;
+    float4 left=lerp(overlay.SampleLevel(coverage,float2(x.x,y.x),0),
+                  overlay.SampleLevel(coverage,float2(x.x,y.y),0),v.b);
+    float4 right=lerp(overlay.SampleLevel(coverage,float2(x.y,y.x),0),
+                   overlay.SampleLevel(coverage,float2(x.y,y.y),0),v.b);
+    return lerp(left*visible.x,right*visible.y,h.b);
+}
 // The source is already field-aware. Sample the native RF aperture, then
 // place the foreground's two-row VGG cells over exactly that same crop.
 float4 rf_display(Vertex v) : SV_TARGET {
@@ -76,7 +99,8 @@ float4 rf_display(Vertex v) : SV_TARGET {
         float2 logical=position*float2(640.0,480.0)/geometry.xy;
         const float side=128.0/9.0;       // HD bitmap's opening begins at x=32/1440
         const float shoulder=320.0-side;
-        const float top_half_width=145.0; // leaves the whole first-line antenna visible
+        // Keep the antenna clear on the first line and the curve symmetric.
+        float top_half_width=145.0+video.x*640.0/624.0;
         const float join_height=320.0/9.0; // HD bitmap sides run straight below y=80/1080
         if(logical.y<join_height && abs(logical.x-320.0)<shoulder+1.0) {
             float t=logical.y/join_height;
@@ -97,23 +121,27 @@ float4 rf_display(Vertex v) : SV_TARGET {
     }
 
     if(frame.a>=1) return frame;
-    // The VGG foreground starts at logical cell (6,16) in this crop.
+    // Translate both main layers in scanout columns before scaling.
     // Integrate coverage across adjacent cells when enlarging; at reduced
     // size the nearest-cell fallback keeps the background visible.
     float2 ratio=float2(312,240)/geometry.xy;
     int2 raster=int2((2*uint2(position)+1)*uint2(624,480)/(2*uint2(geometry.xy)));
-    // Only the rearview disc picture needs horizontal registration.
+    float shift=raster.y<330 ? video.x : 0;
     bool panel_row=raster.y>=330 && raster.y<448;
     bool mirror=panel_row && raster.x>=184 && raster.x<436;
-    float2 p=position*ratio+float2(6,16);
+    float2 p=position*ratio+float2(6-0.5*shift,16);
     float2 f=frac(p);
     float4 ink;
-    if(all(ratio<=1)) {
+    if(video.y>0.5) {
+        ink=soft_foreground(p,raster.y<330);
+    } else if(all(ratio<=1)) {
         float2 uv=(floor(p)+min(f/ratio,0.5)+max((f-1)/ratio+0.5,0))/float2(320,260);
         ink=overlay.SampleLevel(coverage,uv,0);
+        // With the bezel hidden the viewport can extend left of VGG memory.
+        ink*=saturate(p.x/ratio.x+0.5);
     } else {
         // At a tiny window, use the nearest cell rather than lose RF video.
-        ink=overlay.Load(int3(int2(p),0));
+        ink=p.x<0 ? 0 : overlay.Load(int3(int2(p),0));
     }
     // Map the viewport to the reference scanout before selecting A or B.
     // The captured road uses two horizontal mappings: the bypass samples
@@ -125,20 +153,20 @@ float4 rf_display(Vertex v) : SV_TARGET {
     static const float pan_to_source_pixels = 1.125;
     static const float expanded_source_origin = 514.75;
     static const float bypass_origin_correction = 49.75;
-    int2 n=raster+int2(mirror?48:60,32);
-    uint parity=n.y&1;
+    int scanline=raster.y+32;
+    uint parity=scanline&1;
     float3 background=0;
     if(rf_field[parity]>0.5) {
         static const int road_end_line = 362, captured_width = 720;
         static const int expanded_line_offset = 10, bypass_line_offset = 12;
-        bool expand=n.y<road_end_line && rf_pan[parity+2]>0.5;
+        bool expand=scanline<road_end_line && rf_pan[parity+2]>0.5;
         // Keep the registered scanout centers, but follow the display pixel
         // continuously across a line. Each field still owns its exact row.
-        float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0);
+        float column=position.x*624.0/geometry.x-0.5+(mirror?48.0:60.0)-shift;
         float x=expand ? column*road_expanded_scale+expanded_source_origin-rf_pan[parity]*pan_to_source_pixels
                        : column*road_bypass_scale-bypass_origin_correction;
         if(x>=0 && x<captured_width) {
-            float row=n.y+(expand?expanded_line_offset:bypass_line_offset);
+            float row=scanline+(expand?expanded_line_offset:bypass_line_offset);
             float2 uv=float2(x,row+0.5)/float2(captured_width,524);
             background=(parity==0?disc.SampleLevel(coverage,uv,0):rf_other.SampleLevel(coverage,uv,0)).rgb;
             float gain=rf_gain[parity];
@@ -192,6 +220,9 @@ struct Renderer {
     ComPtr<ID3D11Texture2D> overlay_upload,bezel_upload;
     ComPtr<ID3D11ShaderResourceView> overlay_source,bezel_source;
     ComPtr<ID3D11SamplerState> coverage_sampler;
+    sr::detail::ForegroundKernel kernel;
+    ComPtr<ID3D11Texture2D> kernel_texture;
+    ComPtr<ID3D11ShaderResourceView> kernel_view;
     ComPtr<ID3D11Buffer> display_constants;
     struct RfTexture {
         ComPtr<ID3D11Texture2D> texture;
@@ -298,6 +329,15 @@ struct Renderer {
             float constants[24]={float(area.width),float(area.height),float(area.x),float(area.y),
                                       layers->hide_bezel || !have_bezel?1.f:0.f,0,0,0};
             if(rf) {
+                constants[8]=float(sr::rf_main_shift);
+                if(layers->foreground.active() && area.width>=312 && area.height>=240) {
+                    constants[9]=1.f;
+                    if(kernel.prepare(area.width,area.height,layers->foreground))
+                        context->UpdateSubresource(kernel_texture.Get(),0,nullptr,kernel.pixels().data(),
+                                                   sr::detail::ForegroundKernel::phases*4,0);
+                    auto* view=kernel_view.Get();
+                    context->PSSetShaderResources(4,1,&view);
+                }
                 for(unsigned i=0;i<2;++i) {
                     const auto& f=layers->rf_pair->field[i];
                     constants[12+i]=float(f.pan);
@@ -397,7 +437,11 @@ Renderer::Renderer(HWND window) : window(window) {
     texture.Width=320;texture.Height=260;
     check(device->CreateTexture2D(&texture,nullptr,&overlay_upload));
     check(device->CreateShaderResourceView(overlay_upload.Get(),nullptr,&overlay_source));
-    texture.Width=640;texture.Height=480;texture.Usage=D3D11_USAGE_DEFAULT;texture.CPUAccessFlags=0;
+    texture.Usage=D3D11_USAGE_DEFAULT;texture.CPUAccessFlags=0;
+    texture.Width=sr::detail::ForegroundKernel::phases;texture.Height=2;
+    check(device->CreateTexture2D(&texture,nullptr,&kernel_texture));
+    check(device->CreateShaderResourceView(kernel_texture.Get(),nullptr,&kernel_view));
+    texture.Width=640;texture.Height=480;
     check(device->CreateTexture2D(&texture,nullptr,&bezel_upload));
     check(device->CreateShaderResourceView(bezel_upload.Get(),nullptr,&bezel_source));
     D3D11_BUFFER_DESC constants{};constants.ByteWidth=96;constants.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
@@ -483,20 +527,37 @@ void Renderer::verify_pixels() {
             (*hd_bezel)[y*1440+x]=0xff000000u|((x*83+y*137)&0x00fffffeu);
     // Native output must upload 1:1. Additional target shapes verify that
     // ordinary letterboxing never applies a second aspect correction.
-    for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{640u,520u},
+    for(const auto dimensions:{std::pair{640u,480u},std::pair{800u,480u},std::pair{801u,480u},std::pair{640u,520u},
+                               std::pair{1025u,768u},
                                std::pair{853u,641u},std::pair{1024u,768u},std::pair{1280u,768u},std::pair{1024u,900u},std::pair{1440u,1080u},std::pair{1920u,1080u}}) {
         const auto [w,h]=dimensions;
         const auto area=sr::display_viewport(w,h);
         auto expected_pixels=pixels;
         std::unique_ptr<sr::DisplayLayers> layers;
         unsigned image_width=640,image_height=480;
-        if(w==800) {
+        if(w==800 || w==801 || w==1025) {
             // Unequal field colors reveal vertical bleed. Alternating columns
             // exercise horizontal interpolation in the expanded and bypass regions.
             layers=std::make_unique<sr::DisplayLayers>();
             layers->hide_bezel=true;
             layers->rf_rolling=true;
+            layers->foreground.enabled=w!=801;
             layers->rf_pair.emplace();
+            // At 640x480 both edges land on whole pixels even with filtering off.
+            std::array<std::uint8_t,sr::detail::vgg_pixel_bytes> bytes{};
+            std::array<std::uint32_t,16> palette{};
+            palette[1]=0xff00ffffu;
+            for(unsigned x=37;x<76;++x)bytes[x*256+180]=0x11;
+            sr::detail::OverlayScanout scan;
+            scan.advance(180,bytes.data(),palette.data(),false);
+            if(w==1025) {
+                // Thin strokes in the main view and the lower panel at fractional scale.
+                for(unsigned y:{90u,195u}) {
+                    for(unsigned x=0;x<160;x+=3)bytes[x*256+y]=0x10;
+                    scan.advance(y,bytes.data(),palette.data(),false);
+                }
+            }
+            layers->overlay=scan.snapshot();
             for(unsigned parity=0;parity<2;++parity) {
                 auto picture=std::make_shared<std::vector<std::uint32_t>>(720*524);
                 for(unsigned y=0;y<524;++y)for(unsigned x=0;x<720;++x)

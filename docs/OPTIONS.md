@@ -28,9 +28,10 @@ be built.
 Built-in defaults apply first, then config, then CLI regardless of argument
 order. Each config line is `option-name = value`, without the leading `--`.
 Every option below has that config equivalent except `--config`, `--no-config`,
-`-h`, `/?` and positional assets. No nested config files. Nonboolean CLI values
-are separate arguments (`--frames 120`, not `--frames=120`). Boolean switches
-accept a bare flag or `=on` / `=off`. In config files, those switches take
+`-h`, `/?` and positional assets. No nested config files. Use separate arguments
+for CLI values (`--frames 120`). Foreground and deinterlacing options also
+accept `--name=value`. Boolean switches accept a bare flag or `=on` / `=off`.
+In config files, those switches take
 lowercase `on` or `off`. The `adaptive_fade` option takes `true` or `false`.
 `--vsync` is a value option: use `--vsync on` or `vsync = on`.
 
@@ -109,6 +110,31 @@ host accepts the same command-line options after `ASSETS FIELDS [RF_REPLAY]`.
 
 See [display composition](DISPLAY-COMPOSITION.md) and
 [production video](PRODUCTION-VIDEO.md). Windows Alt+Enter toggles fullscreen.
+
+### Foreground filter
+
+Windows and SDL soften the foreground by default. This includes the riders,
+lettering and score displays. The LaserDisc picture in both openings and the
+bezel keep their own filtering. The headless host also accepts these CLI
+options after `ASSETS FIELDS [RF_REPLAY]`.
+
+| Command line | Config key | Values and behavior |
+| --- | --- | --- |
+| `--foreground-filter on\|off` | `foreground-filter` | Default `on`. Use `off` to restore sharp edges without losing your spread settings. |
+| `--foreground-sigma-x N` | `foreground-sigma-x` | Horizontal Gaussian spread from `0` to `0.8`. Default `0.32`. |
+| `--foreground-sigma-y N` | `foreground-sigma-y` | Vertical Gaussian spread from `0` to `0.8`. Default `0.16`. |
+
+Spread is measured in native foreground pixels. Larger values soften edges
+more. Set one axis to zero to keep that direction sharp. Setting both to
+zero disables the effect. For a slightly sharper picture, try
+`--foreground-sigma-x 0.24 --foreground-sigma-y 0.12` or put these lines in
+`starrider.conf`.
+
+```ini
+foreground-filter = on
+foreground-sigma-x = 0.24
+foreground-sigma-y = 0.12
+```
 
 ## Audio
 

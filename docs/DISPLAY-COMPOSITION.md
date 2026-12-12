@@ -22,7 +22,21 @@ rearview uses its fixed aperture. See [production video](PRODUCTION-VIDEO.md).
 
 ## Coverage and filtering
 
-Each native pixel occupies one nonoverlapping cell. For magnification, the
+The [foreground filter](OPTIONS.md#foreground-filter) is on by default.
+It gives the foreground a softer, CRT-like edge by spreading premultiplied
+color and opacity together before compositing. The horizontal and vertical
+Gaussian standard deviations default to 0.32 and 0.16 native foreground pixels.
+The disc and bezel are sampled separately.
+
+For each axis, the renderer integrates a Gaussian over the output pixel's
+footprint and the nearby foreground cells. A small table caches the weights
+for the current viewport and settings. The kernel spans up to four cells per
+axis. Pairing adjacent samples lets the shader use four bilinear texture reads.
+The main view and lower panels have separate vertical limits so the filter
+cannot blend across the change in horizontal alignment. Very small Windows
+viewports below 312 pixels wide or 240 high keep the nearest-cell fallback.
+
+With the filter off, each native pixel occupies one cell. For magnification, the
 HLSL/GLES shaders calculate the portion of the output-pixel footprint covered
 by neighboring cells. They warp the native texture coordinates so bilinear
 sampling blends only at cell boundaries. This is area coverage, rather than
@@ -101,12 +115,16 @@ thread. Native BGRA uploads are used when the driver supports them; other
 drivers receive converted RGBA. GL bindings and modified state are restored
 before control returns to SDL. The installed Pi backend is GLES2.
 
-Software/non-GL SDL renderers, and viewports smaller than the overlay texture
-in either dimension, use exact integer-weight CPU area integration. The tiny
-window path handles minification without relying on the magnification shader.
-It is not the CPU scaling path used for ordinary Pi fullscreen playback.
+Indexed SDL playback requires OpenGL or GLES and a viewport of at least
+320×260. The headless compositor uses the same foreground weights on the CPU.
+The older diagnostic layers use CPU area integration on software renderers
+and in small windows.
 
 ## Validation
+
+`host_checks` compares the default filter with an independently integrated
+Gaussian edge and checks transparent colors, individual axes, the boundary
+between the main view and score panels, and the unfiltered setting.
 
 `coverage_overlay_checks` verifies independent continuous integrals, every
 source-row phase at four output heights, fractional horizontal edges,

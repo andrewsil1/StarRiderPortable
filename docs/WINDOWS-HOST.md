@@ -1,132 +1,62 @@
 # Windows configuration and controls
 
-See the grouped [command-line and config reference](OPTIONS.md) for all options,
-platform differences and immediate `--help` / `/?` usage.
+Star Rider reads `starrider.conf` from the working directory. Start with the
+[Windows sample](../starrider-windows.conf) or the `starrider.conf.example`
+in your download. Select another file with `--config FILE` or skip it with
+`--no-config`. Command-line options override the file.
 
-The D3D11/WASAPI host reads `./starrider.conf` automatically, just like the SDL
-host. Select another file with `--config FILE`, or disable loading with
-`--no-config`. Use [starrider-windows.conf](../starrider-windows.conf) as the
-commented Windows defaults template; select it explicitly or copy it to
-`starrider.conf` in the working directory. The SDL defaults template documents
-its backend-specific options separately.
+Windows starts in borderless fullscreen at your desktop resolution. Press
+**Alt+Enter** to switch between fullscreen and a resizable window. To start
+in a window, set `fullscreen = off`. The window starts at 640×480 and the
+picture stays centered at 4:3 as you resize it.
 
-Windows starts in borderless fullscreen on the window's monitor by default, using the current desktop resolution. The centered view retains a 4:3 aspect ratio, with black side bars on wider displays (or top/bottom bars on narrower displays). Set `fullscreen = off` in the configuration or pass `--fullscreen off` for a resizable window; its default client size is 640x480. The disc/bezel calibration remains 640x480. D3D11 samples
-the separate native overlay directly into the current centered 4:3 viewport
-using fractional coverage, with black borders in other client shapes.
-On Windows, Alt+Enter toggles borderless fullscreen and the resizable window, restoring its previous size and position. Holding the shortcut does not repeatedly toggle. Window resizing updates coverage at draw time. Legacy 640x520 bezel artwork
-is converted once when loaded. Optional `frontal/frontal-hd.bmp` takes precedence
-over `frontal.bmp`; the presentation worker caches its scaled pixels and GPU
-texture until the fitted viewport size or artwork changes. See
-[display composition](DISPLAY-COMPOSITION.md).
+The [foreground filter](OPTIONS.md#foreground-filter) softens riders and text
+by default. Set `foreground-filter = off` in the config file or pass
+`--foreground-filter off` for sharp edges. Adjust `foreground-sigma-x` and
+`foreground-sigma-y` to change the horizontal and vertical spread.
 
-The Direct3D renderer samples the indexed picture at its selected source parity.
+Star Rider prefers `frontal\frontal-hd.bmp` when both bezel sizes are present.
+See [display composition](DISPLAY-COMPOSITION.md) for scaling details and
+[configuration options](OPTIONS.md) for the full list of settings.
 
+Star Rider loads `NVRAM-modern.bin` from the asset folder, falling back to
+`NVRAM.BIN`. It saves changes to `NVRAM-modern.bin`. Use `nvram` to choose
+another file or `no-save = on` to disable writes.
 
-```powershell
-./Start-StarRider.ps1 -Options '--help'  # No assets required
-build/Release/starrider.exe --config starrider-windows.conf --assets C:/games/starrider/assets
-./Start-StarRider.ps1 -ConfigFile ./my-cabinet.conf
-./Start-StarRider.ps1 -AssetDirectory C:/games/starrider-assets -Options '--fullscreen','off'  # Optional windowed view
-./Start-StarRider.ps1 -ConfigFile ./my-cabinet.conf -Options '--no-save','--frames','120'
-```
-
-An explicit launcher `-AssetDirectory` overrides configured assets. With
-`-ConfigFile`, omit `-AssetDirectory` to use the file's asset setting. Without
-`-ConfigFile` the launcher preserves its existing asset-directory argument.
-Native executable CLI settings always override config settings regardless of
-argument order. Boolean CLI switches accept `=on` and `=off`; config uses
-`option-name = value`. Values are literal text without quotes/escapes or inline
-comments. Only whole-line `#` comments are recognized. Paths resolve against the
-working directory. NVRAM defaults retain the existing asset-directory behavior:
-read `NVRAM-modern.bin`, otherwise `NVRAM.BIN`, and write `NVRAM-modern.bin`.
-An explicit `nvram` selects a single file; `no-save` suppresses writes.
-
-## Build from Visual Studio Code
-
-Use VS Code with **MSVC, CMake and MSBuild**. No full Visual Studio IDE, Ninja,
-or GNU Make is required. VS Code extensions do not include a compiler or Windows
-SDK. See Microsoft's [VS Code MSVC setup](https://code.visualstudio.com/docs/cpp/config-msvc)
-and [Build Tools components](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools).
+## Build from source
 
 ### Prerequisites
 
-1. Install VS Code. Microsoft **C/C++** (`ms-vscode.cpptools`) and **CMake Tools**
-   (`ms-vscode.cmake-tools`) provide editing and CMake integration. These
-   extensions are optional for the terminal commands below.
-2. Install standalone **Build Tools for Visual Studio**, selecting **Desktop
-   development with C++**, x64/x86 MSVC tools, a Windows SDK, and **C++ CMake
-   tools for Windows**. MSBuild is included; a paid Visual Studio IDE edition
-   is unnecessary.
-3. Install Python from the official [Python Windows downloads](https://www.python.org/downloads/windows/)
-   page. Choose a stable Python 3.11+ **Windows installer (64-bit)** and enable
-   its PATH option so `python --version` works in a new terminal. This also
-   supports the separate media preparation workflow in the README. Use the
-   regular installer rather than the embeddable package.
-4. Obtain an **FFmpeg 6+ x64 shared development SDK** with matching `include/`,
-   `lib/` and `bin/` directories and MSVC-compatible import libraries. A package
-   containing only `ffmpeg.exe` is insufficient. Keep headers, libraries and DLLs
-   at matching versions and architectures.
-   The [official FFmpeg download page](https://www.ffmpeg.org/download.html)
-   links to Windows builds by BtbN. FFmpeg itself distributes source, so these
-   binaries are third-party builds linked by the project, not an official
-   FFmpeg binary SDK. For an FFmpeg 8.1 development SDK, download
-   [BtbN FFmpeg 8.1 win64 LGPL shared development package](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip)
-   from the [BtbN release page](https://github.com/BtbN/FFmpeg-Builds/releases/latest).
-   Extract the ZIP and point `-FFmpegRoot` at the directory containing
-   `include/`, `lib/` and `bin/`, not the ZIP or its parent directory. Select
-   **win64 LGPL shared**, not a static, ARM64 or master build. The rolling
-   download can change within the 8.1 branch; it is not a byte-pinned copy of
-   a particular SDK build.
+1. In [Build Tools for Visual Studio](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools),
+   select **Desktop development with C++**, the x64 MSVC tools, a Windows SDK
+   and **C++ CMake tools for Windows**. Use CMake 3.20 or later with support
+   for your Visual Studio version.
+2. Install [64-bit Python 3.11 or later](https://www.python.org/downloads/windows/)
+   and add it to PATH.
+3. Extract an FFmpeg 6 or later x64 shared SDK with MSVC import libraries,
+   such as the [FFmpeg 8.1 shared build](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip).
+   Set `-FFmpegRoot` to the folder containing `include`, `lib` and `bin`.
 
 ### Build, test and run
 
-Open the C++ repository root in VS Code: the directory containing `CMakeLists.txt`
-and `Build-StarRider.ps1`.  In its integrated
-PowerShell terminal, substitute your SDK and asset paths:
+Open PowerShell in the repository root and substitute your SDK and asset paths.
 
 ```powershell
-python --version
-./Build-StarRider.ps1 -Configuration Release -FFmpegRoot C:/tools/ffmpeg-sdk -AssetDirectory C:/games/starrider-assets
-./Start-StarRider.ps1 -Configuration Release -AssetDirectory C:/games/starrider-assets
+.\Build-StarRider.ps1 -FFmpegRoot C:\tools\ffmpeg-sdk -AssetDirectory C:\games\starrider-assets
+.\Start-StarRider.ps1 -AssetDirectory C:\games\starrider-assets
 ```
 
-The script finds CMake on PATH, otherwise locates the CMake installed with Build
-Tools through `vswhere`. With a fresh build directory and no generator override,
-CMake's Windows default selects a Visual Studio generator. `cmake --build`
-invokes MSBuild without opening the IDE. The script runs CTest after building.
-Output is `build/Release/starrider.exe`, with the SDK's FFmpeg DLLs copied beside
-it. This generator-based workflow does not require a developer shell.
+The build script runs CTest and places `starrider.exe` and the FFmpeg DLLs in
+`build\Release`. To build and test without game files, pass `-AssetDirectory ''`
+to the build script. Playing requires [ROMs and an indexed MP4](../GETTING-STARTED.md#asset-checklist).
 
-For a source-only build and checks without game data:
+To use the assets listed in a config file, run
+`.\Start-StarRider.ps1 -ConfigFile .\starrider.conf`. An explicit
+`-AssetDirectory` overrides that setting.
 
-```powershell
-./Build-StarRider.ps1 -Configuration Release -FFmpegRoot C:/tools/ffmpeg-sdk -AssetDirectory ''
-```
-
-Use `-Configuration Debug` for development. The script also builds the explicit
-`starrider_diagnostics` target and runs the Debug test selection. Supply assets
-to include ROM/media integration checks. Gameplay requires separately supplied
-ROMs and the [indexed MP4](../README.md#indexed-laserdisc-media).
-
-An existing `build/` cache retains its generator, architecture and selected
-Visual Studio installation. When changing these, rename the old build directory
-before configuring again. Clear an inherited `CMAKE_GENERATOR` environment
-override if it selects Ninja or Make. For explicit x64 selection, configure a
-fresh `build/` first. For 2026 Build Tools, with CMake 4.2+ on PATH:
-
-```powershell
-cmake -S . -B build -G 'Visual Studio 18 2026' -A x64 -DFFMPEG_ROOT=C:/tools/ffmpeg-sdk
-./Build-StarRider.ps1 -Configuration Release -FFmpegRoot C:/tools/ffmpeg-sdk -AssetDirectory C:/games/starrider-assets
-```
-
-Use `Visual Studio 17 2022` for 2022 Build Tools. CMake 3.20 is the project minimum,
-but a newer generator can require newer CMake. The .NET SDK's MSBuild alone does
-not replace the C++ workload and Windows SDK.
-
-For optional CMake Tools integration, select an MSVC x64 kit and Visual Studio
-generator, then configure the same FFmpeg and asset cache paths. Use the repository
-script for the complete Debug diagnostic build/test sequence. The C/C++ extension's
-single-file build command cannot build this multi-target CMake project.
+For development, `-Configuration Debug` builds `starrider_diagnostics` and runs
+the Debug tests. If you change the generator, architecture or Visual Studio
+installation, rename the old `build` directory before rebuilding.
 
 ## Shared execution and pacing
 

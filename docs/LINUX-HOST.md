@@ -1,49 +1,35 @@
 # Interactive Linux host
 
-See the grouped [command-line and config reference](OPTIONS.md) for all options,
-platform differences and immediate `--help` / `/?` usage.
-
-`starrider` uses SDL2 for the native window/event loop, keyboard/mouse and raw
-joystick input, streaming ARGB8888 texture presentation, BMP loading and queued
-48 kHz stereo audio. FFmpeg performs MP4 demux/decode. The shared core and image
-pipeline are the same ones used by the Windows D3D11/WASAPI host.
+Star Rider uses SDL2 for display, audio and input, and FFmpeg for video
+and audio decoding. See the [configuration reference](OPTIONS.md) for
+driver and device settings.
 
 ## Build and select backends
 
-Build scripts accept `--install` and `--install-dry-run`; CMake/Make also expose
-an `install` target. See [Linux/ES installation](LINUX-INSTALL.md) for automatic
-Batocera/RetroPie layouts, local assets, defaults, update preservation and staging.
+Install a C++20 compiler, CMake 3.20 or later, Python 3 and pkg-config.
+Use SDL2 2.24 or later and FFmpeg 6 or later, with development packages
+that match the runtime libraries on the target system.
 
-Use a C++20 compiler, CMake 3.20+, Python 3, SDL2 >=2.24 and FFmpeg >=6 development
-libraries **for the OS that will run the executable**. On Raspberry Pi OS and
-other Debian-family systems, the dependency helper locates the installed runtime
-packages and requests the development packages at those exact package versions:
+On Raspberry Pi OS and other Debian-based systems, run these commands
+from the repository root to review and install matching development packages.
+The helper stops if installation would change your runtime libraries.
 
 ```sh
-python3 tools/install_linux_build_deps.py          # inspect the package plan
+python3 tools/install_linux_build_deps.py
 sudo python3 tools/install_linux_build_deps.py --install
-bash tools/build_linux.sh --assets /path/to/assets
-ctest --test-dir build-linux-native -C Release --output-on-failure
-build-linux-native/starrider --list-drivers
-build-linux-native/starrider --list-devices
-build-linux-native/starrider /path/to/assets --video-driver wayland
 ```
 
-The target needs Python 3 to run the helper. It refuses package plans that change
-an installed FFmpeg/SDL runtime, or repositories without the exact matching
-development package version. It does not silently upgrade a target's libraries.
-`build_linux.sh --install-deps` also invokes this installer when run with root
-permissions. Other package managers require their own matching development
-packages; no Debian packages are installed into Batocera's system root.
-The native build automatically performs package discovery on Debian-family
-targets; `--install-deps` additionally installs the resolved packages.
+Build, test and run with your own asset folder.
 
-Raspberry Pi OS must still meet the minimum versions. A release with FFmpeg 5
-needs an explicitly chosen OS/runtime upgrade before building this project.
-The native build script clears cached dependency selections, ignores inherited
-`FFMPEG_ROOT`/`SDL2_ROOT` in favor of its explicit arguments, builds a runtime
-version probe, and runs it before the application build. An x86-64 executable
-is not usable on ARM64.
+```sh
+bash tools/build_linux.sh --assets /path/to/assets
+ctest --test-dir build-linux-native -C Release --output-on-failure
+build-linux-native/starrider --assets /path/to/assets
+```
+
+Use `--list-drivers` and `--list-devices` to see the available backends and
+controllers. For system-wide or EmulationStation setup, see
+[Linux installation](LINUX-INSTALL.md).
 
 ### Native Batocera build
 
@@ -55,38 +41,19 @@ Run this **on the cabinet**, from its source checkout:
 bash tools/build_batocera_native.sh
 ```
 
-Batocera's content repository does not supply these development packages. The
-script discovers the installed FFmpeg release with `av_version_info()` and the
-SDL version with `SDL_GetVersion()`. It automatically downloads the exact
-upstream release sources, configures only FFmpeg's public platform headers, and
-creates an SDK using the cabinet's own shared libraries. It checks every FFmpeg
-component's header/runtime version and SDL's version before accepting the SDK.
-The SDK records header/library SHA-256 hashes, target OS identity, source URLs,
-and source archive hashes. Downloads use upstream HTTPS endpoints; recorded
-archive hashes are provenance, not an independent signature verification.
-Unknown custom release strings, unavailable archives, and version mismatches
-stop the build instead of choosing a nearby or latest release. A distro-patched
-library may require its distro's development headers even when upstream has the
-same version; this check does not prove arbitrary vendor ABI patches equivalent.
+The first build downloads matching FFmpeg and SDL headers and pairs them
+with the cabinet's installed libraries. The wrapper checks versions and
+hashes before reusing the SDK. If it cannot match a runtime, the build stops.
+Vendor-patched libraries may require headers from the same distribution.
 
-The provisioned ARM64 compiler environment defaults to
-`/userdata/system/starrider-native-dev/rootfs`; override its parent with
-`STARRIDER_NATIVE_DEV_ROOT`. It supplies compiler/CMake/Python executables, while
-FFmpeg/SDL headers and libraries come from the verified target SDK. It must
-already contain native build tools; this script does not create another OS or
-install a compiler automatically. The wrapper binds the target OS and SDK
-read-only for dependency lookup and linker resolution. It does not build or
-replace FFmpeg/SDL runtimes. SDKs are keyed by target OS/library hashes and
-reverified on reuse; changed runtimes select a new SDK automatically.
+The compiler root defaults to `/userdata/system/starrider-native-dev/rootfs`.
+Set `STARRIDER_NATIVE_DEV_ROOT` to its parent if you installed it elsewhere.
+Only one build can use that root at a time.
 
-Output is `build-batocera-native/starrider`. No compiler-environment RPATH is
-embedded. After compilation the wrapper runs `linux_runtime_checks`, `ldd`, and
-the application's driver listing **directly under Batocera**, outside the
-compiler environment. It does not replace the installed game. Device/proc and
-target binds are removed on exit; concurrent sessions in this compiler root
-are refused. Arguments pass through to `build_linux.sh`; e.g. `--jobs 2` or
-`-- starrider starrider_headless sync_input_checks`. `--assets HOST_DIRECTORY`
-exposes the specified existing assets read-only to the compiler environment.
+The wrapper builds `build-batocera-native/starrider` and runs the runtime
+checks, `ldd` and driver listing directly on Batocera. Use `--jobs 2` to limit
+parallel builds or `--assets HOST_DIRECTORY` to share assets read-only.
+See [Linux installation](LINUX-INSTALL.md) to deploy the result.
 
 For another separately provisioned compiler environment, the generic native
 entry point also accepts an explicit verified SDK and a read-only view of the
@@ -189,6 +156,11 @@ are ignored. Values are literal, without quotes, escaping or inline comments;
 spaces and embedded `#` are preserved for device names and occurrence selectors.
 Paths resolve against the working directory, as CLI paths do.
 
+The [foreground filter](OPTIONS.md#foreground-filter) softens riders and text
+by default. Set `foreground-filter = off` in the config file or pass
+`--foreground-filter off` for sharp edges. Adjust `foreground-sigma-x` and
+`foreground-sigma-y` to change the horizontal and vertical spread.
+
 Boolean switches use `on`/`off` in config. CLI switches also accept `=on`/`=off`,
 so `--no-audio=off` restores audio even if config has `no-audio = on`.
 `frames = 0` means unlimited. Indexed replay and field metrics also work in Release builds.
@@ -270,12 +242,7 @@ Compiled driver availability is not proof of functional graphics/audio/input on
 a particular board. Hardware gameplay performance, display timing and physical
 control acceptance must be reported separately from cross builds and virtual tests.
 
-Preparation remains opt-in on all platforms, including SBCs. A future SBC-specific
-default requires a separate performance and input-latency assessment.
-
-See [standalone media status](PRODUCTION-VIDEO.md#media-preparation) for the
-current conversion status. No Python image-processing packages are needed for
-normal playback.
+See [indexed LaserDisc video](PRODUCTION-VIDEO.md) for media requirements.
 
 ## WSL2 and WSLg
 

@@ -1,9 +1,10 @@
 # Installing a binary release
 
-Choose your system's archive from the [Star Rider releases page](https://github.com/andrewsil1/StarRiderPortable/releases)
-or sign in to GitHub and download its `package-*` artifact from a successful
-[Release packages run](https://github.com/andrewsil1/StarRiderPortable/actions/workflows/release-packages.yml)
-for the version tag. For an Actions download, unzip the outer ZIP to get the archive listed below.
+Download the archive for your system from [Star Rider releases](https://github.com/andrewsil1/StarRiderPortable/releases).
+
+If you're downloading from [GitHub Actions](https://github.com/andrewsil1/StarRiderPortable/actions/workflows/release-packages.yml),
+sign in, open the successful run for your version tag and download the matching
+`package-*` artifact. Unzip it to find the archive listed below.
 
 | System | Archive | Runtime |
 | --- | --- | --- |
@@ -38,19 +39,25 @@ The executable is in the extracted `starrider-linux-x64` folder.
 
 ## Raspberry Pi 4 with Batocera
 
-Extract `starrider-pi4-arm64.tar.gz` to persistent storage on the Pi. For example, run this from the folder containing the download.
+From the download folder on the Pi, extract the archive to persistent storage.
 
 ```sh
 tar -xzf starrider-pi4-arm64.tar.gz -C /userdata/system
 ```
 
-The executable is then in `/userdata/system/starrider-pi4-arm64`. Batocera provides the runtime libraries. If you use EmulationStation to launch games, the frontend setup is in `docs/LINUX-INSTALL.md` in the release's `starrider-source.tar.gz`.
+The executable is in `/userdata/system/starrider-pi4-arm64`.
 
 ## Game files and first launch
 
-Open the folder containing the executable. Inside its `assets` folder, create `roms` and `video`. Copy your extracted Star Rider ROMs into `roms` and your indexed LaserDisc MP4 into `video` under the name `StarRider_Indexed.mp4`. The archive already includes the bezel in `assets/frontal`. The full ROM filename checklist is in `GETTING-STARTED.md` in `starrider-source.tar.gz`.
+In the folder containing the executable, create these two folders and add your files.
 
-From the folder containing the executable, launch the game with the command for your system.
+- `assets/roms/` — extracted Star Rider ROMs
+- `assets/video/` — your indexed LaserDisc MP4, named `StarRider_Indexed.mp4`
+
+The bezel is included. For the full ROM checklist and EmulationStation setup,
+see `GETTING-STARTED.md` in the release's `starrider-source.tar.gz`.
+
+Run the command for your system from the folder containing the executable.
 
 | System | Command |
 | --- | --- |
@@ -58,4 +65,6 @@ From the folder containing the executable, launch the game with the command for 
 | Ubuntu | `./starrider --assets assets` |
 | Batocera (graphical session) | `./starrider --assets assets --video-driver wayland --renderer opengles2` |
 
-To keep your settings between launches, copy `starrider.conf.example` to `starrider.conf` beside the executable and set `assets = assets`, or give the path to your existing asset folder. The Batocera sample saves scores and settings under `/userdata/saves/starrider/` and uses the standard keyboard and joystick controls. Once the config points to your assets, you can launch from that folder without arguments.
+To launch without arguments, copy `starrider.conf.example` to `starrider.conf`
+beside the executable. Set `assets = assets` or enter the path to your existing
+asset folder. The Batocera sample saves scores and settings in `/userdata/saves/starrider/`.

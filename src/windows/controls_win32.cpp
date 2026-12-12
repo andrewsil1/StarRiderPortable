@@ -192,9 +192,13 @@ Input Win32Controls::sample(const State& snapshot) {
 bool Win32Controls::quit_requested() const {return p->quit;}
 bool Win32Controls::take_bezel_toggle() {const bool value=p->toggle;p->toggle=false;return value;}
 void Win32Controls::list_devices() {
+    bool found=false;
     for(unsigned i=0;i<joyGetNumDevs();++i) {
-        JOYCAPSW caps{};if(joyGetDevCapsW(i,&caps,sizeof(caps))==JOYERR_NOERROR && joystick(int(i)).attached)
-            std::cout<<"joystick index:"<<i<<" name:"<<utf8(caps.szPname)<<" axes="<<caps.wNumAxes<<" buttons="<<caps.wNumButtons<<" hats="<<((caps.wCaps&JOYCAPS_HASPOV) ? 1 : 0)<<'\n';
+        JOYCAPSW caps{};
+        if(joyGetDevCapsW(i,&caps,sizeof(caps))!=JOYERR_NOERROR || !joystick(int(i)).attached)continue;
+        found=true;
+        std::cout<<"joystick index:"<<i<<" name:"<<utf8(caps.szPname)<<" axes="<<caps.wNumAxes<<" buttons="<<caps.wNumButtons<<" hats="<<((caps.wCaps&JOYCAPS_HASPOV) ? 1 : 0)<<'\n';
     }
+    if(!found)std::cout<<"No active controllers found.\n";
 }
 }

@@ -369,6 +369,12 @@ if(NOT WIN32)
   endif()
  endif()
 endif()
+if(TARGET starrider)
+ add_test(NAME list_devices COMMAND starrider --no-config --list-devices)
+ set_tests_properties(list_devices PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+  PASS_REGULAR_EXPRESSION "joystick (index:)?[0-9]+.* axes=;No active controllers found[.]")
+endif()
 if(WIN32 AND FFmpeg_RUNTIME_DLLS)
  add_custom_command(TARGET starrider_headless POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFmpeg_RUNTIME_DLLS} "$<TARGET_FILE_DIR:starrider_headless>"

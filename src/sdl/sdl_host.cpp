@@ -109,13 +109,20 @@ void list_devices() {
         const auto count=SDL_GetNumAudioDevices(0);check(count,"Enumerate audio devices");
         for(int i=0;i<count;++i)std::cout<<"audio "<<i<<": "<<SDL_GetAudioDeviceName(i,0)<<'\n';
     }
-    for(int i=0;i<SDL_NumJoysticks();++i) {
+    const int count=SDL_NumJoysticks();
+    check(count,"Enumerate joysticks");
+    bool found=false;
+    for(int i=0;i<count;++i) {
+        const auto* name=SDL_JoystickNameForIndex(i);
+        std::cout<<"joystick "<<i<<": "<<(name ? name : "unknown")<<" guid:"<<guid(i)<<" path:"<<joystick_path(i);
         Joy joystick(SDL_JoystickOpen(i),SDL_JoystickClose);
-        std::cout<<"joystick "<<i<<": "<<SDL_JoystickNameForIndex(i)<<" guid:"<<guid(i)<<" path:"<<joystick_path(i);
-        if(joystick)std::cout<<" axes="<<SDL_JoystickNumAxes(joystick.get())<<" buttons="<<SDL_JoystickNumButtons(joystick.get())<<" hats="<<SDL_JoystickNumHats(joystick.get());
-        else std::cout<<" unavailable: "<<SDL_GetError();
+        if(joystick) {
+            found=true;
+            std::cout<<" axes="<<SDL_JoystickNumAxes(joystick.get())<<" buttons="<<SDL_JoystickNumButtons(joystick.get())<<" hats="<<SDL_JoystickNumHats(joystick.get());
+        } else std::cout<<" unavailable: "<<SDL_GetError();
         std::cout<<'\n';
     }
+    if(!found)std::cout<<"No active controllers found.\n";
 }
 
 Video::Video(const Options& options) {

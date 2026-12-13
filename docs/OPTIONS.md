@@ -202,7 +202,29 @@ guides for complete source limits and binding examples.
 | --- | --- |
 | `--list-drivers` | Print compiled SDL backends or Windows host adapters and exit; default off. |
 | `--list-devices` | Print SDL displays/audio/controllers or Windows WinMM controllers and exit; default off. |
-| `--test-inputs` | Inspect live bindings without ROMs/media; default off. frames limits samples. SDL video-driver none permits console-only joystick inspection. |
+| `--test-inputs` | Check how your controls are mapped without loading ROMs or video files. Off by default. |
+
+Run `starrider --test-inputs` from a terminal. With the inspection window in
+focus, move the steering control, apply the throttle or brake, and press buttons
+one at a time. The terminal shows the initial readings and prints a new line
+only when a reported value changes. Press the quit key (Escape by default)
+to end the test.
+
+For example, hold down Turbo (Z by default) with the other buttons released.
+Windows shows `turbo=1`. SDL/Linux shows `buttons=1000`, where the four digits
+represent Turbo, Coin, Start 1 and Start 2 in that order. Releasing Turbo
+changes the first digit back to `0`.
+
+By default, the test runs until you quit. To stop automatically after 300 input
+samples, run `starrider --test-inputs --frames 300`. Each check of the controls
+counts as one sample, even if nothing changes and no new line appears.
+
+On SDL/Linux, you can also check a joystick over SSH without opening a window.
+This mode receives no keyboard or mouse events. Use Ctrl+C to stop it.
+
+```sh
+starrider --test-inputs --video-driver none
+```
 
 ## Windows Debug renderer check
 

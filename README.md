@@ -1,6 +1,6 @@
 # Star Rider
 
-This is a modern hardware emulator for the Star Rider game, written in C++20 and not translated from any other known Star Rider implementation.  It does use many learnings from my PR-pending MAME driver for the same game, but optimized specifically for performance and visual enhancement rather than MAME's preferred strict hardware emulation accuracy. This port uses the BSD-licensed MAME MC6809E CPU and peripheral implementations, with accelerated graphics for Windows and Linux.
+This is a modern hardware emulator for the Williams "Star Rider" game, written in C++20 and not translated from any other known Star Rider implementation.  It does use many learnings from my PR-pending MAME driver for the same game, but optimized specifically for performance and visual enhancement rather than MAME's preferred strict hardware emulation accuracy. This port uses the BSD-licensed MAME MC6809E CPU and peripheral implementations, and provides accelerated graphics for Windows and Linux.
 
 ## Getting started
 

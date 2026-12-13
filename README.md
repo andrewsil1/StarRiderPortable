@@ -6,7 +6,11 @@ This is a modern hardware emulator for the Star Rider game, written in C++20 and
 
 Follow [Getting Started](GETTING-STARTED.md) to download a binary for Windows,
 Ubuntu, or Raspberry Pi 4 with Batocera, add your Star Rider ROMs and indexed
-LaserDisc MP4, and launch the game.
+LaserDisc MP4, and launch the game. 
+
+## Please note that all versions have prerequisites 
+You must install FFMPEG runtimes, Star Rider ROMs, and the required MP4 file, which are not included in this distribution.
+See the [Binary-Distribution](docs/BINARY-DISTRIBUTION.MD) for further information as to what to download.
 
 For a source build, see [Build from source](GETTING-STARTED.md#build-from-source-optional).
 

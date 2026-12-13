@@ -2,8 +2,12 @@
 
 import argparse
 import hashlib
+import io
 from pathlib import Path
+import posixpath
+import re
 import struct
+import subprocess
 import tarfile
 import zipfile
 
@@ -15,6 +19,32 @@ CONFIGS = {
     "linux-x64": "starrider.conf",
     "pi4-arm64": "packaging/batocera/starrider.conf",
 }
+GUIDES = (
+    "GETTING-STARTED.md",
+    "docs/CABINET-CONTROLS.md",
+    "docs/DISPLAY-COMPOSITION.md",
+    "docs/EMULATION-OVERVIEW.md",
+    "docs/LINUX-HOST.md",
+    "docs/OPTIONS.md",
+    "docs/PRODUCTION-VIDEO.md",
+    "docs/WINDOWS-HOST.md",
+)
+
+
+def guide_bytes(relative, files, revision):
+    # Keep bundled guides usable offline. Link source-only references to
+    # the checkout used for this build, including manual builds of older tags.
+    def link(match):
+        url = match.group(1)
+        if url.startswith("#") or "://" in url:
+            return match.group()
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(relative), url))
+        if target.split("#", 1)[0] in files:
+            return match.group()
+        return f"](https://github.com/andrewsil1/StarRiderPortable/blob/{revision}/{target})"
+
+    text = files[relative].read_bytes().decode("utf-8")
+    return re.sub(r"\]\(([^)\s]+)\)", link, text).encode("utf-8")
 
 
 def verify_binary(binary, target):
@@ -46,6 +76,8 @@ def main():
     files = {
         "starrider.exe" if windows else "starrider": args.binary,
         "starrider.conf.example": ROOT / CONFIGS[args.target],
+        "README.md": ROOT / "README.md",
+        **{guide: ROOT / guide for guide in GUIDES},
         "COPYING": ROOT / "COPYING",
         "THIRD-PARTY-NOTICES.md": ROOT / "THIRD-PARTY-NOTICES.md",
         "docs/BINARY-DISTRIBUTION.md": ROOT / "docs/BINARY-DISTRIBUTION.md",
@@ -57,12 +89,18 @@ def main():
         if not path.is_file():
             raise SystemExit(f"Missing release file: {path}")
 
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip() if (ROOT / ".git").exists() else "main"
     args.output.mkdir(parents=True, exist_ok=True)
     if windows:
         archive_path = args.output / f"{name}.zip"
         with zipfile.ZipFile(archive_path, "x", compression=zipfile.ZIP_DEFLATED) as archive:
             for relative, path in files.items():
-                archive.write(path, f"{name}/{relative}")
+                if relative in GUIDES:
+                    archive.writestr(f"{name}/{relative}", guide_bytes(relative, files, revision))
+                else:
+                    archive.write(path, f"{name}/{relative}")
     else:
         archive_path = args.output / f"{name}.tar.gz"
         with tarfile.open(archive_path, "x:gz") as archive:
@@ -71,8 +109,13 @@ def main():
                 entry.mode = 0o755 if relative == "starrider" else 0o644
                 entry.uid = entry.gid = 0
                 entry.uname = entry.gname = ""
-                with path.open("rb") as source:
-                    archive.addfile(entry, source)
+                if relative in GUIDES:
+                    data = guide_bytes(relative, files, revision)
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+                else:
+                    with path.open("rb") as source:
+                        archive.addfile(entry, source)
     print(archive_path)
 
 
